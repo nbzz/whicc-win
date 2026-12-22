@@ -1,17 +1,20 @@
 <div align="center">
   <img src="windows-native/assets/whicc.png" width="80" alt="whicc">
   <h1>whicc-win</h1>
-  <p>Windows 低延迟流式双语字幕，悬浮显示在直播、课程和会议窗口上。</p>
+  <p><strong>whicc 是一款 Windows 实时字幕工具，利用 NVIDIA 显卡的 CUDA 算力在本地识别语音并流式翻译。</strong></p>
+  <p>看外语直播、上网课或开会时，原文和译文悬浮在当前窗口上方，边说边更新。</p>
   <p><strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="LICENSE"><strong>MIT + NO CLAUDE</strong></a></p>
 </div>
 
-**[下载 Windows 11 x64 版](https://github.com/nbzz/whicc-win/releases/latest)** · 双击 `.msi` 安装，或解压 `.zip` 直接运行。模型和运行库需[另行安装](windows-native/INSTALL.md)。
+**复制给 Agent，一句话安装** · **[完整安装指南](windows-native/INSTALL.md)**
 
-**复制给 Agent，一句话部署**
+```text
+请按 https://github.com/nbzz/whicc-win/blob/main/windows-native/INSTALL.md
+在 Windows 上安装 whicc，配置 CUDA 版 Nemotron 3.5 ASR 和混元 Hy-MT3 7B Q8，
+播放示例并确认中英双语字幕正常显示。
+```
 
-> 请按 https://github.com/nbzz/whicc-win/blob/main/windows-native/INSTALL.md 在 Windows 上安装 whicc，配置 CUDA 版 Nemotron 3.5 ASR 和混元 Hy-MT3 7B Q8，播放示例并确认中英双语字幕正常显示。
-
-[macOS 版](https://github.com/nbzz/whicc/blob/main/README.zh.md) · [安装指南](windows-native/INSTALL.md) · [硬件支持](#硬件支持) · [翻译流水线](#翻译流水线) · [代码架构](#代码架构)
+[macOS 版](https://github.com/nbzz/whicc/blob/main/README.zh.md) · [硬件支持](#硬件支持) · [翻译流水线](#翻译流水线) · [代码架构](#代码架构)
 
 ## 字幕效果
 
@@ -70,22 +73,7 @@
 | x64 CPU、AMD 或 Intel 显卡的电脑 | 识别设备可选 CPU，翻译可用局域网或在线服务。默认安装包未提供 AMD / Intel GPU 加速，CPU 实时性需实测。 |
 
 <details>
-<summary>手动部署、其他翻译服务与隐私</summary>
-
-在 `whicc.exe` 所在目录打开 PowerShell，按需选一条安装命令。请先核对下载文件的 SHA-256，并阅读[第三方许可](windows-native/THIRD_PARTY.md)。
-
-| 方案 | PowerShell | 预计下载 |
-| --- | --- | ---: |
-| 仅原文 | `.\Install-Whicc.ps1 -Runtime -AsrModel` | 1.25 GB |
-| 本地双语 7B | `.\Install-Whicc.ps1 -Runtime -AsrModel -Llama -TranslationModel 7B` | 10.65 GB |
-| 本地双语 1.8B | `.\Install-Whicc.ps1 -Runtime -AsrModel -Llama -TranslationModel 1.8B` | 3.83 GB |
-
-默认 7B 方案可在退出程序后用 PowerShell 7 应用并回读。第一条命令检查本地文件，缺少组件时返回安装参数，不会自动下载。仅识别和 1.8B 用户请在界面选择对应模式或模型。
-
-```powershell
-'{"op":"default"}' | .\whicc.exe --agent | ConvertFrom-Json
-'{"op":"inspect"}' | .\whicc.exe --agent | ConvertFrom-Json
-```
+<summary>翻译服务与隐私</summary>
 
 **翻译服务** 支持 LM Studio、Ollama、Magpie、DeepL 及其他[兼容接口](windows-native/README.md#翻译设置)。地址、模型和密钥在同一页填写。**常规** 里可以管理 Windows 凭据、定位引擎和复制模型到其他磁盘。
 
@@ -164,7 +152,7 @@ Set-Location windows-native
 .\dist\whicc.exe
 ```
 
-源码构建和窗口测试无需模型。按[安装指南](windows-native/INSTALL.md)部署到构建目录时，给安装脚本加上 `-Destination .\dist`。[Windows CI/CD](.github/workflows/windows-native.yml) 检查格式、Clippy、测试和解压后的程序。匹配版本的标签只创建发布草稿，由维护者审核后发布。
+源码构建和窗口测试无需模型。将模型和运行库安装到构建目录时，给安装脚本加上 `-Destination .\dist`。[Windows CI/CD](.github/workflows/windows-native.yml) 检查格式、Clippy、测试和解压后的程序。匹配版本的标签只创建发布草稿，由维护者审核后发布。
 
 - [提交 Issue](CONTRIBUTING.md#提交-issue) 前请先查重，每条聚焦一个问题，附版本、复现步骤和脱敏后的结果。
 - [提交 PR](CONTRIBUTING.md#提交-pull-request) 请说明改动范围和验证结果。界面改动附前后截图，性能改动附同条件数据。

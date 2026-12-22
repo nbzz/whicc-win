@@ -1,17 +1,20 @@
 <div align="center">
   <img src="windows-native/assets/whicc.png" width="80" alt="whicc">
   <h1>whicc-win</h1>
-  <p>Low-latency bilingual captions that stream over live video, classes, and meetings on Windows.</p>
+  <p><strong>whicc uses NVIDIA CUDA on Windows to recognize speech locally and stream translated captions in real time.</strong></p>
+  <p>Follow live streams, classes, and meetings with original and translated captions floating above your window.</p>
   <p><a href="README.md">简体中文</a> · <strong>English</strong> · <a href="LICENSE"><strong>MIT + NO CLAUDE</strong></a></p>
 </div>
 
-**[Download for Windows 11 x64](https://github.com/nbzz/whicc-win/releases/latest)** · Run the `.msi` installer or extract the portable `.zip`. [Install models and runtimes separately](windows-native/INSTALL.md).
+**Copy this prompt to your agent** · **[Full installation guide](windows-native/INSTALL.md)**
 
-**Copy this prompt into your agent to get started**
+```text
+Follow https://github.com/nbzz/whicc-win/blob/main/windows-native/INSTALL.md
+to install whicc on Windows, set up Nemotron 3.5 ASR with CUDA and Hy-MT3 7B Q8,
+then play the sample and verify that English captions and Chinese translations appear.
+```
 
-> Install whicc on Windows following https://github.com/nbzz/whicc-win/blob/main/windows-native/INSTALL.md. Set up Nemotron 3.5 ASR with CUDA and Hy-MT3 7B Q8, then play the sample and verify that both English captions and Chinese translations appear.
-
-[macOS version](https://github.com/nbzz/whicc) · [Install guide](windows-native/INSTALL.md) · [Hardware](#hardware) · [Translation pipeline](#translation-pipeline) · [Architecture](#architecture)
+[macOS version](https://github.com/nbzz/whicc) · [Hardware](#hardware) · [Translation pipeline](#translation-pipeline) · [Architecture](#architecture)
 
 ## Caption modes
 
@@ -70,22 +73,7 @@ Local translation works well for long streams and private meetings. If a game ne
 | x64 CPU or a PC with AMD or Intel graphics | Select CPU recognition and use a LAN or online translation service. The default package lacks AMD and Intel GPU acceleration. Test whether your CPU can keep up with live speech. |
 
 <details>
-<summary>Manual setup, other providers, and privacy</summary>
-
-Verify the download's SHA-256 and review the [third-party licenses](windows-native/THIRD_PARTY.md). Open PowerShell in the folder containing `whicc.exe` and choose one command.
-
-| Setup | PowerShell | Download |
-| --- | --- | ---: |
-| Original only | `.\Install-Whicc.ps1 -Runtime -AsrModel` | 1.25 GB |
-| Local bilingual, 7B | `.\Install-Whicc.ps1 -Runtime -AsrModel -Llama -TranslationModel 7B` | 10.65 GB |
-| Local bilingual, 1.8B | `.\Install-Whicc.ps1 -Runtime -AsrModel -Llama -TranslationModel 1.8B` | 3.83 GB |
-
-For the 7B preset, exit whicc and run these commands in PowerShell 7 to apply and inspect the configuration. If files are missing, the first command returns installation arguments without downloading anything. For recognition only or 1.8B, select the mode or model in the app.
-
-```powershell
-'{"op":"default"}' | .\whicc.exe --agent | ConvertFrom-Json
-'{"op":"inspect"}' | .\whicc.exe --agent | ConvertFrom-Json
-```
+<summary>Translation services and privacy</summary>
 
 **Translation** supports LM Studio, Ollama, Magpie, DeepL, and [other providers](windows-native/README.md#翻译设置). Enter the endpoint, model, and API key on one page. **General** lets you manage Windows credentials, locate the engine, and copy models to another drive.
 
@@ -164,7 +152,7 @@ Set-Location windows-native
 .\dist\whicc.exe
 ```
 
-Building and testing the UI requires no models. To [install the runtime and models](windows-native/INSTALL.md) in the build directory, pass `-Destination .\dist` to the installer. [Windows CI/CD](.github/workflows/windows-native.yml) checks formatting, Clippy, tests, and the unpacked app. Matching version tags create a draft release for maintainer review.
+Building and testing the UI requires no models. To install the runtime and models in the build directory, pass `-Destination .\dist` to the installer. [Windows CI/CD](.github/workflows/windows-native.yml) checks formatting, Clippy, tests, and the unpacked app. Matching version tags create a draft release for maintainer review.
 
 - **[Issues](CONTRIBUTING.md#提交-issue)** — Search existing reports first. Describe one problem, include your version and reproduction steps, and remove sensitive details.
 - **[Pull requests](CONTRIBUTING.md#提交-pull-request)** — Describe the scope and test results. Include before-and-after screenshots for UI changes and comparable measurements for performance changes.
