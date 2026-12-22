@@ -48,7 +48,7 @@ then play the sample and verify that English captions and Chinese translations a
 | Live captions | Translation |
 | :--- | :--- |
 | [![Audio levels and model status for English to Chinese captions](windows-native/docs/home-en.png)](windows-native/docs/home-en.png) | [![Local translation settings for Hy-MT3 7B, context, and glossary](windows-native/docs/translation-en.png)](windows-native/docs/translation-en.png) |
-| Capture system audio, one app, or a microphone. | Choose a model, endpoint, API key, and glossary. |
+| Capture system audio, the microphone, or one app (Windows 11). | Choose a model, endpoint, API key, and glossary. |
 
 ## Why run locally?
 
@@ -64,9 +64,10 @@ Local translation works well for long streams and private meetings. If a game ne
 
 ## Hardware
 
-Model downloads resume after interruption and prefer a mirror in mainland China. To choose a folder, append “Store models in `D:\whicc-models`” to the prompt.
+- **Windows 11 x64** is tested. Choose system audio, the microphone, or a specific app. Selecting an app includes its child processes.
+- **Windows 10 22H2 x64** support is experimental and has not been tested on a Windows 10 PC. Choose system audio or the microphone. Hover over the disabled **Specific app** option to see why it is unavailable. System audio includes sound from other apps.
 
-**Windows 11 x64** is tested. Compatibility with **Windows 10 22H2 x64** is experimental. On systems without per-app capture, the specific app option is disabled. Select system audio or the microphone instead.
+Model downloads resume after interruption and prefer a mirror in mainland China. To choose a folder, append “Store models in `D:\whicc-models`” to the prompt.
 
 The default local setup downloads about 10.65 GB. Allow at least 16 GB of free disk space. The demo requires an English voice installed in Windows.
 
