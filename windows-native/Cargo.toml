@@ -1,0 +1,40 @@
+[package]
+name = "whicc"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+license-file = "../LICENSE"
+repository = "https://github.com/nbzz/whicc-win"
+description = "Windows desktop captions with local streaming speech recognition and translation"
+publish = false
+
+[dependencies]
+anyhow = "1"
+windows-core="0.61.2"
+windows-numerics = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.13", default-features = false, features = ["blocking","json","native-tls"] }
+windows = { version = "0.61.3", features = [
+    "Win32_Media_Speech",
+    "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
+    "Win32_Media_Audio", "Win32_Media_KernelStreaming",
+    "Win32_Media_Multimedia", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Gdi"
+] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Globalization", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi","Win32_UI_Shell",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm",
+    "Win32_System_LibraryLoader", "Win32_System_JobObjects", "Win32_System_Threading",
+    "Win32_Security","Win32_Security_Credentials","Win32_UI_Controls_Dialogs"
+] }
+
+[build-dependencies]
+embed-resource = "3"
+serde_json = "1"
+
+[dev-dependencies]
+png = "0.17"
+
+[profile.release]
+strip = true

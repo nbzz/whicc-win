@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="614" viewBox="0 0 960 614" role="img" aria-labelledby="title desc">
+  <title id="title">whicc-win modules and processes</title>
+  <desc id="desc">The Windows app communicates with the ASR worker over pipes and the translation service over HTTP.</desc>
+  <style>
+    text{font:16px "Segoe UI","Microsoft YaHei",sans-serif;fill:#415570;text-anchor:middle}
+    .head{font-size:19px;font-weight:600;fill:#142943}
+    .tag{font-size:15px;font-weight:600;fill:#285c9f;letter-spacing:1px}
+    .code{font:15px Consolas,monospace;fill:#345179}
+    .edge{stroke:#718ba9;stroke-width:2;fill:none;marker-start:url(#arrow);marker-end:url(#arrow)}
+    .card{fill:white;stroke:#cad7e7}
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#718ba9"/>
+    </marker>
+  </defs>
+  <rect width="960" height="614" rx="18" fill="#f6f9fd"/>
+  <rect x="16" y="16" width="928" height="410" rx="14" fill="#e8f1fe" stroke="#bdcff1"/>
+  <text class="tag" x="480" y="44">whicc.exe · Windows main process</text>
+  <g class="card">
+    <rect x="36" y="60" width="432" height="72" rx="10"/>
+    <rect x="492" y="60" width="432" height="72" rx="10"/>
+    <rect x="36" y="168" width="888" height="80" rx="10" fill="#183d70" stroke="none"/>
+    <rect x="36" y="298" width="432" height="108" rx="10"/>
+    <rect x="492" y="298" width="432" height="108" rx="10"/>
+  </g>
+  <text class="head" x="252" y="89">Controls and settings</text>
+  <text class="code" x="252" y="114">ui.rs · panel.rs · Win32</text>
+  <text class="head" x="708" y="89">Caption overlay and paragraph layout</text>
+  <text class="code" x="708" y="114">article.rs · paint.rs · DirectWrite</text>
+  <path class="edge" d="M252 134V166"/>
+  <path d="M708 166V134" class="edge" style="marker-start:none"/>
+  <text class="head" x="480" y="199" style="fill:white">engine.rs · Session　 /　 captions.rs · Captions</text>
+  <text x="480" y="228" style="fill:#dfedff">Handle events · Track revisions · Pair captions · Keep history</text>
+  <path class="edge" d="M252 250V296"/>
+  <path class="edge" d="M708 250V296"/>
+  <text x="152" y="279">Start / pause</text><text class="code" x="355" y="279">Event::Text</text>
+  <text class="code" x="618" y="279">Request</text><text class="code" x="817" y="279">Event::Translation</text>
+  <text class="head" x="252" y="328">Audio and speech recognition</text>
+  <text x="252" y="356">WASAPI capture, resampling, segmentation</text>
+  <text class="code" x="252" y="383">sources.rs · audio.rs · segment.rs</text>
+  <text class="head" x="708" y="328">Translation worker</text>
+  <text x="708" y="356">Drafts, context, glossary, streaming output</text>
+  <text class="code" x="708" y="383">service.rs · language.rs · providers.rs</text>
+  <path class="edge" d="M252 408V496"/>
+  <path class="edge" d="M708 408V496"/>
+  <text x="150" y="466">16 kHz audio</text><text x="355" y="466">JSON Lines</text>
+  <text x="615" y="466">HTTP requests</text><text x="812" y="466">SSE / JSON</text>
+  <rect x="36" y="498" width="432" height="96" rx="10" fill="#dff6ef" stroke="#9cd7cb"/>
+  <rect x="492" y="498" width="432" height="96" rx="10" fill="#ede9ff" stroke="#c7c1f3"/>
+  <text class="head" x="252" y="526">ASR worker process</text>
+  <text class="code" x="252" y="552">whicc.exe --asr-worker · asr.rs</text>
+  <text x="252" y="576">Nemotron 3.5 ASR · CUDA / CPU</text>
+  <text class="head" x="708" y="526">Translation service</text>
+  <text class="code" x="708" y="552">llama-server.exe · Hy-MT3 7B</text>
+  <text x="708" y="576">Or another local, LAN, or cloud endpoint</text>
+</svg>

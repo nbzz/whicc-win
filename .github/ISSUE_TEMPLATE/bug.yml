@@ -1,0 +1,47 @@
+name: 报告故障
+description: 描述一个可复现的 Windows 客户端问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: 请先查重并阅读 CONTRIBUTING.md。请勿提交真实凭据、网关链接、私人字幕或安全漏洞细节。
+  - type: input
+    id: version
+    attributes:
+      label: whicc 版本或提交号及 Windows 版本
+      placeholder: 例如 0.1.0，Windows 11 24H2
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: 运行环境与配置
+      description: GPU、显存、驱动、显示缩放、音频来源、模型、翻译服务、语言和字幕模式。只填相关项。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 最短复现步骤和出现频率
+      description: 包括播放示例能否复现，以及从哪个操作开始异常。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果和脱敏后的错误信息
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已查找重复 Issue，移除敏感信息，每个帖子仅涉及一个问题。
+          required: true

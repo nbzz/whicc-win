@@ -1,0 +1,16 @@
+{
+  "Studio":      { "base": "http://127.0.0.1:1234/v1", "model": "hy-mt3-7b" },
+  "Ollama":      { "base": "http://127.0.0.1:11434/v1", "model": "qwen3:8b" },
+  "Magpie":      { "base": "http://127.0.0.1:3425/v1", "model": "" },
+  "Bilibili":    { "base": "https://index-translate.bilibili.com/v1", "model": "Index-Translate-35B-A3B" },
+  "DeepSeek":    { "base": "https://api.deepseek.com", "model": "deepseek-flash" },
+  "Qwen":        { "base": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus" },
+  "Kimi":        { "base": "https://api.moonshot.cn/v1", "model": "kimi-k3.1-pro" },
+  "SiliconFlow": { "base": "https://api.siliconflow.cn/v1", "model": "Qwen/Qwen3-8B" },
+  "OpenAI":      { "base": "https://api.openai.com/v1", "model": "gpt-5-mini" },
+  "Gemini":      { "base": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-3.8-flash" },
+  "OpenRouter":  { "base": "https://openrouter.ai/api/v1", "model": "openai/gpt-5-mini" },
+  "DeepLFree":   { "base": "https://api-free.deepl.com/v2", "model": "" },
+  "DeepLPro":    { "base": "https://api.deepl.com/v2", "model": "" },
+  "Custom":      { "base": "", "model": "" }
+}

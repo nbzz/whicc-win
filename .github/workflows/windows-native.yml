@@ -1,0 +1,73 @@
+name: Windows native
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: windows-native
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Select stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          if ($LASTEXITCODE) { throw 'Rust installation failed' }
+          rustup override set stable
+      - name: Verify version for release tags
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          $meta = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          $version = ($meta.packages | Where-Object name -eq 'whicc').version
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw "Expected tag v$version" }
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Lint all targets
+        run: cargo clippy --locked --release --all-targets -- -D warnings
+      - name: Test and package without models
+        run: ./New-WhiccPackage.ps1
+      - name: Validate archive, Agent and window controls
+        run: ./Test-WhiccPackage.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whicc-windows-x64
+          path: |
+            windows-native/dist/whicc-*-windows-x64.zip
+            windows-native/dist/whicc-*-windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    needs: windows-x64
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: whicc-windows-x64
+          path: bundle
+      - name: Verify and prepare a draft only
+        working-directory: bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file="whicc-${GITHUB_REF_NAME#v}-windows-x64.zip"
+          tr -d '\r' < "$file.sha256" | sha256sum -c -
+          gh release create "$GITHUB_REF_NAME" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "whicc Windows $GITHUB_REF_NAME"

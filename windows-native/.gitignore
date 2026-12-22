@@ -1,0 +1,9 @@
+/target/
+/dist/
+/runtime/
+/models/
+/.downloads/
+*.gguf
+/__pycache__/
+*.log
+*.partial
