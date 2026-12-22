@@ -2,16 +2,16 @@
   <img src="windows-native/assets/whicc.png" width="80" alt="whicc">
   <h1>whicc-win</h1>
   <p>Low-latency bilingual captions that stream over live video, classes, and meetings on Windows.</p>
-  <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
+  <p><a href="README.md">简体中文</a> · <strong>English</strong> · <a href="LICENSE"><strong>MIT + NO CLAUDE</strong></a></p>
 </div>
 
 **[Download for Windows 11 x64](https://github.com/nbzz/whicc-win/releases/latest)** · Run the `.msi` installer or extract the portable `.zip`. [Install models and runtimes separately](windows-native/INSTALL.md).
 
 **Copy this prompt into your agent to get started**
 
-> Follow windows-native/INSTALL.md in https://github.com/nbzz/whicc-win to set up local captions, reuse existing files, preserve my settings, configure Nemotron 3.5 ASR with CUDA and Hy-MT3 7B Q8, and play the sample to verify bilingual captions.
+> Install whicc on Windows following https://github.com/nbzz/whicc-win/blob/main/windows-native/INSTALL.md. Set up Nemotron 3.5 ASR with CUDA and Hy-MT3 7B Q8, then play the sample and verify that both English captions and Chinese translations appear.
 
-[Windows repository](https://github.com/nbzz/whicc-win) · [whicc for macOS](https://github.com/nbzz/whicc) · [@nbzz](https://github.com/nbzz) · [Install guide](windows-native/INSTALL.md) · [Hardware](#hardware) · [Translation pipeline](#translation-pipeline) · [Architecture](#architecture)
+[macOS version](https://github.com/nbzz/whicc) · [Install guide](windows-native/INSTALL.md) · [Hardware](#hardware) · [Translation pipeline](#translation-pipeline) · [Architecture](#architecture)
 
 ## Caption modes
 

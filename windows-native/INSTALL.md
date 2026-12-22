@@ -74,7 +74,7 @@ Get-Content -Encoding UTF8 files.json
 
 给 Agent 的示例指令
 
-> 请按 whicc 的 INSTALL.md 配置本地实时字幕，用 CUDA 跑 Nemotron 3.5 ASR 0.6B，用 llama.cpp 跑混元 Hy‑MT3 7B Q8，优先复用已安装的模型和引擎，只补齐缺少的组件，保留我的语言和字幕外观，完成后回读验证。
+> 请按 https://github.com/nbzz/whicc-win/blob/main/windows-native/INSTALL.md 在 Windows 上安装 whicc，配置 CUDA 版 Nemotron 3.5 ASR 和混元 Hy-MT3 7B Q8，播放示例并确认中英双语字幕正常显示。
 
 默认流程先运行 `{"op":"default"}`。如果提示缺少组件，按返回的参数调用安装目录中的 Install-Whicc.ps1，再运行 default。源码版从 windows-native 目录运行安装脚本时附加 `-Destination .\dist`。检查返回的 backend 为 Local、device 为 CUDA，asr 和 weights 分别指向 Nemotron 3.5 和 Hy-MT3-7B-Q8_0.gguf，再用 inspect 回读。预设按标准文件名查找，不会用 1.8B 替代 7B。自定义文件名可使用 configure 指定路径。预设只检查文件存在性，实际推理请启动后点「播放示例」。示例在本机合成，需在 Windows 设置中安装英语语音包。
 

@@ -2,16 +2,16 @@
   <img src="windows-native/assets/whicc.png" width="80" alt="whicc">
   <h1>whicc-win</h1>
   <p>Windows 低延迟流式双语字幕，悬浮显示在直播、课程和会议窗口上。</p>
-  <p><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
+  <p><strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="LICENSE"><strong>MIT + NO CLAUDE</strong></a></p>
 </div>
 
 **[下载 Windows 11 x64 版](https://github.com/nbzz/whicc-win/releases/latest)** · 双击 `.msi` 安装，或解压 `.zip` 直接运行。模型和运行库需[另行安装](windows-native/INSTALL.md)。
 
 **复制给 Agent，一句话部署**
 
-> 请按 https://github.com/nbzz/whicc-win 的 windows-native/INSTALL.md 部署本地字幕，复用已有文件，保留我的设置，配置 CUDA 版 Nemotron 3.5 ASR 和混元 Hy-MT3 7B Q8，播放示例验证双语字幕。
+> 请按 https://github.com/nbzz/whicc-win/blob/main/windows-native/INSTALL.md 在 Windows 上安装 whicc，配置 CUDA 版 Nemotron 3.5 ASR 和混元 Hy-MT3 7B Q8，播放示例并确认中英双语字幕正常显示。
 
-[Windows 仓库](https://github.com/nbzz/whicc-win) · [macOS 版 whicc](https://github.com/nbzz/whicc) · [作者 @nbzz](https://github.com/nbzz) · [安装指南](windows-native/INSTALL.md) · [硬件支持](#硬件支持) · [翻译流水线](#翻译流水线) · [代码架构](#代码架构)
+[macOS 版](https://github.com/nbzz/whicc/blob/main/README.zh.md) · [安装指南](windows-native/INSTALL.md) · [硬件支持](#硬件支持) · [翻译流水线](#翻译流水线) · [代码架构](#代码架构)
 
 ## 字幕效果
 
