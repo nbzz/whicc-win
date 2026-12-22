@@ -35,8 +35,7 @@ pub enum Action {
     BrowseEngine,
     DefaultEngine,
     Reveal(bool),
-    OpenRepository,
-    OpenAuthor,
+    OpenLink(&'static str),
     EditApi(i32),
     ResetApi,
     RefreshApi,
@@ -54,6 +53,7 @@ pub enum Action {
     CycleLayout,
     Swatch(Field, usize),
     Pick(usize),
+    AppUnavailable,
     Cancel,
     Page(isize),
     ResetStyle,
@@ -71,8 +71,7 @@ impl Action {
                 | BrowseEngine
                 | DefaultEngine
                 | Reveal(_)
-                | OpenRepository
-                | OpenAuthor
+                | OpenLink(_)
                 | Show
                 | Pause
                 | Demo
@@ -1257,7 +1256,12 @@ impl Form<'_> {
                 self.input()?;
                 self.detail(245., tr("audio.system"), tr("audio.system_info"))?;
                 self.detail(337., tr("audio.mic"), tr("audio.mic_info"))?;
-                self.detail(429., tr("audio.app"), tr("audio.app_info"))?;
+                let info = if crate::sources::app_capture_supported() {
+                    "audio.app_info"
+                } else {
+                    "error.app_unsupported"
+                };
+                self.detail(429., tr("audio.app"), tr(info))?;
                 self.button(Demo, tr("audio.play"), 248., 537., 172., false)?;
             }
             2 => {
@@ -1564,23 +1568,52 @@ impl Form<'_> {
                 }
             }
             _ => {
+                self.card(119., 84., false)?;
+                let repo = env!("CARGO_PKG_REPOSITORY");
+                for (x, width, title, text, url) in [
+                    (268., 296., "about.project", repo, repo),
+                    (
+                        586.,
+                        132.,
+                        "about.author",
+                        "Cyberteng",
+                        "https://github.com/nbzz",
+                    ),
+                    (
+                        744.,
+                        240.,
+                        "about.email",
+                        "wiseteng@gmail.com",
+                        "mailto:wiseteng@gmail.com",
+                    ),
+                ] {
+                    c.label(tr(title), 15., [x, 129., width, 29.], INK, true, false)?;
+                    let action = OpenLink(url);
+                    self.hits.push((action, [x - 6., 158., width + 12., 34.]));
+                    if v.hot == action || v.pressed == action {
+                        c.rect(
+                            x - 6.,
+                            158.,
+                            width + 12.,
+                            34.,
+                            5.,
+                            if v.pressed == action {
+                                0xd6e9fb
+                            } else {
+                                0xedf5fc
+                            },
+                        )?;
+                    }
+                    c.label(text, 14., [x, 158., width, 34.], ACCENT, false, false)?;
+                }
                 self.detail(
-                    119.,
+                    211.,
                     concat!("whicc   ·   Windows   ", env!("CARGO_PKG_VERSION")),
                     tr("about.summary"),
                 )?;
-                self.detail(211., tr("about.local"), tr("about.info"))?;
-                self.detail(303.,tr("about.fonts"),"Rust · Win32 · DirectWrite · Noto Sans SC · Inter · Material Icons · Font Awesome")?;
-                self.detail(395., tr("about.license"), "MIT + NO CLAUDE (MITNC-1.0)")?;
-                self.button(
-                    OpenRepository,
-                    "github.com/nbzz/whicc-win",
-                    248.,
-                    499.,
-                    268.,
-                    false,
-                )?;
-                self.button(OpenAuthor, "github.com/nbzz", 528., 499., 188., false)?;
+                self.detail(303., tr("about.local"), tr("about.info"))?;
+                self.detail(395.,tr("about.fonts"),"Rust · Win32 · DirectWrite · Noto Sans SC · Inter · Material Icons · Font Awesome")?;
+                self.detail(487., tr("about.license"), "MIT + NO CLAUDE (MITNC-1.0)")?;
             }
         }
         if v.active && (1..=2).contains(&v.tab) {

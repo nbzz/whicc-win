@@ -73,7 +73,7 @@ cargo clippy --locked --release --all-targets -- -D warnings
 
 手动选择的文件优先，其次是环境变量。自动查找识别权重时先看程序旁的 `models` 目录，再看上表的本机路径。翻译权重按模型大小依次在 `models`、`%USERPROFILE%\.lmstudio\models\tencent\Hy-MT3-<大小>-GGUF` 和项目 `build/simul` 下查找。在翻译服务页可以选择发现的模型或浏览 GGUF 文件。模型兼容性取决于运行库版本。
 
-默认使用本机托管的 llama-server 进程。使用 LM Studio 时请先在本机或局域网主机启动服务并加载模型，在翻译页填写地址和模型 ID。接口需支持 OpenAI 兼容的流式 `/v1/chat/completions`。翻译失败时临时显示原文。全系统和麦克风模式使用 Windows 默认端点，切换系统默认端点后需要重新开始。指定应用使用 Windows 进程回环，按进程树隔离。
+默认使用本机托管的 llama-server 进程。使用 LM Studio 时请先在本机或局域网主机启动服务并加载模型，在翻译页填写地址和模型 ID。接口需支持 OpenAI 兼容的流式 `/v1/chat/completions`。翻译失败时临时显示原文。全系统和麦克风模式使用 Windows 默认端点，切换系统默认端点后需要重新开始。指定应用使用 Windows 进程回环，按进程树隔离。此模式要求 Windows Build 20348 或更高版本，低于该版本时只提供系统音频和麦克风。
 
 ## 翻译设置
 

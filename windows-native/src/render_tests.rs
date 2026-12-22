@@ -188,8 +188,15 @@ fn localized_panels_fit() -> Result<()> {
                 );
             }
             if tab == 7 {
-                assert_eq!(panel::hit(&hits, 350., 515.), panel::Action::OpenRepository);
-                assert_eq!(panel::hit(&hits, 600., 515.), panel::Action::OpenAuthor);
+                for (x, url) in [
+                    (350., "https://github.com/nbzz/whicc-win"),
+                    (610., "https://github.com/nbzz"),
+                    (810., "mailto:wiseteng@gmail.com"),
+                ] {
+                    let action = panel::hit(&hits, x, 175.);
+                    assert_eq!(action, panel::Action::OpenLink(url));
+                    assert!(action.is_button());
+                }
             }
             for item in c.overflow.take() {
                 overflow.push(format!("{tag} {tab}: {item}"));
@@ -361,6 +368,57 @@ fn toolbar_tip_actions_are_localized() {
         assert_eq!(tip(&s, CycleLayout, true, false), i18n::tr("tip.article"));
     }
 }
+#[test]
+fn audio_capture_availability() -> Result<()> {
+    use panel::{Action, Field, Status};
+    use picker::Picker;
+    let cfg = Settings::default();
+    for tag in i18n::supported() {
+        i18n::select(tag);
+        let c = Canvas::new()?;
+        let mut picker = Picker::with_app_capture(Field::Audio, &cfg, &c, false);
+        assert!(picker.processes.is_empty());
+        assert_eq!(picker.choice(Some(0)), Some("system"));
+        assert_eq!(picker.choice(Some(1)), Some("mic"));
+        assert_eq!(picker.choice(Some(2)), None);
+        picker.step(100);
+        assert_eq!(picker.choice(None), Some("mic"));
+        picker.step(-1);
+        assert_eq!(picker.choice(None), Some("system"));
+        for hot in [Action::None, Action::AppUnavailable] {
+            let mut hits = vec![];
+            let status = Status {
+                tab: 1,
+                hot,
+                ..Default::default()
+            };
+            let name = format!("audio_legacy_{tag}_{hot:?}");
+            image(&c, &name, 1036, 786, |w, h| {
+                panel::settings_page(&c, &cfg, &status, &mut hits, w, h, Some(&picker))
+            })?;
+            assert_eq!(panel::hit(&hits, 302., 342.), Action::AppUnavailable);
+            assert_eq!(panel::hit(&hits, 302., 238.), Action::Pick(0));
+            assert_eq!(panel::hit(&hits, 302., 290.), Action::Pick(1));
+            assert!(c.overflow.take().is_empty(), "overflow {name}");
+        }
+        picker.filter(i18n::tr("audio.app"));
+        assert_eq!(picker.choice(None), None);
+        assert_eq!(
+            i18n::diagnostic(i18n::error("error.app_unsupported")),
+            i18n::tr("error.app_unsupported")
+        );
+    }
+    let c = Canvas::new()?;
+    let enabled = Picker::with_app_capture(Field::Audio, &cfg, &c, true);
+    for (i, p) in enabled.processes.iter().enumerate() {
+        assert_eq!(
+            enabled.choice(Some(i + 2)),
+            Some(p.pid.to_string().as_str())
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn toolbar_modes_fit() -> Result<()> {
     use panel::Action;

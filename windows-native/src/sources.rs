@@ -7,6 +7,29 @@ use std::{
 };
 use windows_sys::Win32::{Foundation::*, System::Threading::*, UI::WindowsAndMessaging::*};
 
+// AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK requires build 20348.
+// Test the actual build, not the marketing name or a manifest-dependent version.
+fn supports_app_capture(build: u32) -> bool {
+    build >= 20348
+}
+
+pub fn app_capture_supported() -> bool {
+    use std::sync::OnceLock;
+    use windows_sys::{
+        Wdk::System::SystemServices::RtlGetVersion,
+        Win32::System::SystemInformation::OSVERSIONINFOW,
+    };
+    static SUPPORTED: OnceLock<bool> = OnceLock::new();
+    *SUPPORTED.get_or_init(|| {
+        let mut version = OSVERSIONINFOW {
+            dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the structure is initialized, sized and writable for this call.
+        (unsafe { RtlGetVersion(&mut version) }) == 0 && supports_app_capture(version.dwBuildNumber)
+    })
+}
+
 #[derive(Clone)]
 pub struct AppSource {
     pub pid: u32,
@@ -67,6 +90,15 @@ pub fn list() -> Vec<AppSource> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn loopback_build_boundary() {
+        for build in [0, 17763, 19044, 19045, 20347] {
+            assert!(!supports_app_capture(build));
+        }
+        for build in [20348, 22000, 22631, 26100] {
+            assert!(supports_app_capture(build));
+        }
+    }
     #[test]
     fn process_selection_is_session_only() {
         let pid = std::process::id();

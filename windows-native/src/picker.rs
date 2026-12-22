@@ -17,11 +17,13 @@ struct Item {
     name: String,
     detail: String,
     search: String,
+    disabled: bool,
 }
 impl Item {
     fn new(value: &str, name: &str, detail: &str, aliases: &str) -> Self {
         Self {
             value: value.into(),
+            disabled: false,
             name: name.into(),
             detail: detail.into(),
             search: format!("{name} {detail} {aliases} {value}").to_lowercase(),
@@ -39,10 +41,20 @@ pub struct Picker {
 }
 impl Picker {
     pub fn new(field: Field, s: &Settings, canvas: &Canvas) -> Self {
+        Self::with_app_capture(field, s, canvas, crate::sources::app_capture_supported())
+    }
+    pub(crate) fn with_app_capture(
+        field: Field,
+        s: &Settings,
+        canvas: &Canvas,
+        supported: bool,
+    ) -> Self {
         let mut processes = vec![];
         let (all, selected): (Vec<_>, String) = match field {
             Audio => {
-                processes = crate::sources::list();
+                if supported {
+                    processes = crate::sources::list();
+                }
                 let mut items = vec![
                     Item::new(
                         "system",
@@ -57,6 +69,16 @@ impl Picker {
                         "microphone",
                     ),
                 ];
+                if !supported {
+                    let mut disabled = Item::new(
+                        "app",
+                        tr("audio.app"),
+                        tr("audio.app_disabled"),
+                        tr("picker.app"),
+                    );
+                    disabled.disabled = true;
+                    items.push(disabled);
+                }
                 for p in &processes {
                     items.push(Item::new(
                         &p.pid.to_string(),
@@ -172,6 +194,9 @@ impl Picker {
         } else {
             self.matches.sort_by_key(|&i| {
                 let row = &self.all[i];
+                if row.disabled {
+                    return 3;
+                }
                 if row.value.eq_ignore_ascii_case(&q)
                     || row.detail.eq_ignore_ascii_case(&q)
                     || row.name.to_lowercase() == q
@@ -186,21 +211,27 @@ impl Picker {
         }
     }
     pub fn step(&mut self, delta: isize) {
-        self.cursor = self
-            .cursor
-            .saturating_add_signed(delta)
-            .min(self.matches.len().saturating_sub(1));
+        self.cursor = self.cursor.saturating_add_signed(delta).min(
+            self.matches
+                .iter()
+                .rposition(|&i| !self.all[i].disabled)
+                .unwrap_or(0),
+        );
         self.first = (self.cursor / PAGE) * PAGE;
     }
     pub fn choice(&self, idx: Option<usize>) -> Option<&str> {
         self.matches
             .get(idx.unwrap_or(self.cursor))
+            .filter(|&&i| !self.all[i].disabled)
             .map(|&i| self.all[i].value.as_str())
     }
     pub fn draw(&self, c: &Canvas, hits: &mut Hits, v: &crate::panel::Status) -> Result<()> {
         let hot = v.hot;
         use Action::{Cancel, Page, Pick};
         let (title, help) = match self.field {
+            Audio if self.all.iter().any(|row| row.disabled) => {
+                (tr("picker.audio"), tr("picker.audio_basic"))
+            }
             Audio => (tr("picker.audio"), tr("picker.audio_hint")),
             Family => (tr("picker.font"), tr("picker.font_hint")),
             Source => (tr("picker.source"), tr("picker.source_hint")),
@@ -258,7 +289,28 @@ impl Picker {
             let index = self.first + offset;
             let action = Pick(index);
             let y = 212. + offset as f32 * 52.;
-            hits.push((action, [248., y, 756., 52.]));
+            let area = [248., y, 756., 52.];
+            if row.disabled {
+                // Hover-only hit region. No Pick index, selection mark or focus background.
+                hits.push((Action::AppUnavailable, area));
+                let dim = 0x85898f;
+                c.label(&row.name, 15., [297., y, 439., 52.], dim, false, false)?;
+                c.label(&row.detail, 14., [740., y, 238., 52.], dim, false, true)?;
+                if hot == Action::AppUnavailable {
+                    c.rect(278., y + 54., 696., 42., 6., 0xc9cdd2)?;
+                    c.rect(279., y + 55., 694., 40., 5., 0xf8f9fb)?;
+                    c.label(
+                        tr("error.app_unsupported"),
+                        14.,
+                        [292., y + 55., 668., 40.],
+                        INK,
+                        false,
+                        false,
+                    )?;
+                }
+                continue;
+            }
+            hits.push((action, area));
             if self.cursor == index || hot == action {
                 c.rect(
                     252.,

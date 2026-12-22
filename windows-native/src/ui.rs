@@ -1231,6 +1231,7 @@ unsafe fn open_picker(field: Field) {
     layout_edit();
     SetWindowTextW(h.edit, wide("").as_ptr());
     let cue = match field {
+        Field::Audio if !crate::sources::app_capture_supported() => tr("cue.audio_basic"),
         Field::Audio => tr("cue.audio"),
         Field::Family => tr("cue.font"),
         Field::Size => tr("cue.size"),
@@ -1379,6 +1380,9 @@ unsafe fn configure_api(test: bool) -> Result<()> {
 }
 unsafe fn execute(action: Action) {
     use Action::*;
+    if action == AppUnavailable {
+        return;
+    }
     let h = handles();
     let cycling = matches!(action, CycleContent | CycleLayout);
     let action = with(|a| panel::next_toolbar_action(action, &a.cfg));
@@ -1461,12 +1465,7 @@ unsafe fn execute(action: Action) {
             redraw();
             return;
         }
-        OpenRepository | OpenAuthor => {
-            let url = if action == OpenRepository {
-                env!("CARGO_PKG_REPOSITORY")
-            } else {
-                "https://github.com/nbzz"
-            };
+        OpenLink(url) => {
             let result = windows_sys::Win32::UI::Shell::ShellExecuteW(
                 h.main,
                 null(),
@@ -2576,7 +2575,7 @@ fn run_inner(
             edit,
         });
         let mut result = Ok(
-            serde_json::json!({"window":"ok","pages":8,"layouts":7,"article_scroll":"ok","center_history":"ok","mode_feedback":"ok","picker":"ok","synchronous_moves":240,"language_switch":"ok","toolbar_tips":8,"api_forms":Backend::ALL.iter().filter(|b|b.api()).count()}),
+            serde_json::json!({"window":"ok","pages":8,"layouts":7,"article_scroll":"ok","center_history":"ok","mode_feedback":"ok","picker":"ok","app_capture_supported":crate::sources::app_capture_supported(),"disabled_app_hover":"ok","synchronous_moves":240,"language_switch":"ok","toolbar_tips":8,"api_forms":Backend::ALL.iter().filter(|b|b.api()).count()}),
         );
         if probe {
             ensure!(!class.hIcon.is_null(), "缺少应用图标");
@@ -2853,6 +2852,35 @@ unsafe fn probe_controls(h: Windows) -> Result<()> {
         GetDlgItem(h.main, 200).is_null(),
         "leaked settings controls"
     );
+    // Exercise the unavailable row with the same native events used by the real picker.
+    open_picker(Field::Audio);
+    with(|a| {
+        a.picker = Some(Picker::with_app_capture(
+            Field::Audio,
+            &a.cfg,
+            &a.canvas,
+            false,
+        ))
+    });
+    SendMessageW(h.main, WM_PAINT, 0, 0);
+    let scale = scale_for(h.main);
+    let row = ((342. * scale).round() as isize) << 16 | (460. * scale).round() as isize;
+    SendMessageW(h.main, WM_MOUSEMOVE, 0, row);
+    SendMessageW(h.main, WM_PAINT, 0, 0);
+    ensure!(
+        with(|a| a.hot == Action::AppUnavailable && !a.paint_error),
+        "disabled app hover failed"
+    );
+    SendMessageW(h.main, WM_LBUTTONDOWN, 1, row);
+    SendMessageW(h.main, WM_LBUTTONUP, 0, row);
+    ensure!(with(|a| a.picker.is_some()), "disabled app click accepted");
+    SetWindowTextW(h.edit, wide(tr("audio.app")).as_ptr());
+    picker_key(13);
+    ensure!(
+        with(|a| a.picker.is_some() && a.cfg.process.is_none()),
+        "disabled app key accepted"
+    );
+    close_picker();
     for (field, query, expected) in [
         (Field::Audio, "system", "system"),
         (Field::Source, "fr-ca", "fr-CA"),

@@ -66,7 +66,9 @@ Local translation works well for long streams and private meetings. If a game ne
 
 Model downloads resume after interruption and prefer a mirror in mainland China. To choose a folder, append “Store models in `D:\whicc-models`” to the prompt.
 
-**Windows 11 x64**. The default local setup downloads about 10.65 GB. Allow at least 16 GB of free disk space. The demo requires an English voice installed in Windows.
+**Windows 11 x64** is tested. Compatibility with **Windows 10 22H2 x64** is experimental. On systems without per-app capture, the specific app option is disabled. Select system audio or the microphone instead.
+
+The default local setup downloads about 10.65 GB. Allow at least 16 GB of free disk space. The demo requires an English voice installed in Windows.
 
 | Hardware | Recommended setup |
 | --- | --- |

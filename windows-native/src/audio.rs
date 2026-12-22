@@ -129,6 +129,10 @@ pub fn capture(
             crate::i18n::error("error.conflict")
         );
         let client: IAudioClient = if let Some(pid) = process {
+            ensure!(
+                crate::sources::app_capture_supported(),
+                crate::i18n::error("error.app_unsupported")
+            );
             process_client(pid)?
         } else {
             let enumerator: IMMDeviceEnumerator =
@@ -419,6 +423,18 @@ pub fn replay(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "Requires a Windows host with process loopback and the audio service"]
+    fn activate_own_process_loopback() -> Result<()> {
+        assert!(crate::sources::app_capture_supported());
+        // Activate only this silent test process. Never start a recording.
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            let _com = Apartment;
+            let _client = process_client(std::process::id())?;
+        }
+        Ok(())
+    }
     #[test]
     fn no_drift_or_gain_change() {
         for rate in [22050, 44100, 48000, 96000, 384000] {
