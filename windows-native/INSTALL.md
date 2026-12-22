@@ -1,12 +1,17 @@
 # whicc for Windows · 安装和使用
 
-这是 Windows 11 x64 的本机字幕客户端。解压整个压缩包到有写入权限的普通目录，保留 `assets`。双击 `whicc.exe` 可以先查看设置。没有配置模型时无法开始识别。该压缩包没有签名，也没有包含 CUDA 运行库、模型或测试视频。
+从 [GitHub Releases](https://github.com/nbzz/whicc-win/releases/latest) 下载 Windows 11 x64 客户端。安装前请核对同名 `.sha256` 中的校验值。
+
+- 双击 `.msi` 为当前用户安装，从开始菜单打开 whicc。默认位置为 `%LOCALAPPDATA%\Programs\whicc`，也可以选择其他可写目录。可从 Windows 设置的「已安装的应用」卸载。
+- 将 `.zip` 完整解压到可写目录，保留 `assets`，双击 `whicc.exe`。
+
+两个版本均未签名，不含模型和运行库。请在 `whicc.exe` 所在目录执行下方安装命令。卸载客户端不会删除另行下载的模型。
 
 ## 首次使用
 
 界面默认跟随 Windows 显示语言。点左侧齿轮「常规 / General」后，在第一行「界面语言 / Display language」切换简体中文、繁體中文、English、日本語或 한국어。语言包随程序提供，选择后立即生效。识别语言和翻译目标语言在首页单独设置。
 
-下面的命令在解压后的目录内用 PowerShell 执行。安装脚本只在显式选择组件时联网。先阅读 [依赖和授权](THIRD_PARTY.md)，确认显卡和驱动兼容 CUDA 13。不要把这些命令用于不受信任的压缩包。
+在程序目录中打开 PowerShell，按需选择一条命令。安装脚本只在显式选择组件时联网。先阅读 [依赖和授权](THIRD_PARTY.md)，确认显卡和驱动兼容 CUDA 13。不要把这些命令用于不受信任的压缩包。
 
 | 用途 | 命令 | 大约下载量 |
 | --- | --- | ---: |
@@ -61,7 +66,7 @@ Get-Content -Encoding UTF8 files.json
 
 「常规」显示本机 llama.cpp 引擎和翻译模型的路径及文件大小。「打开位置」在资源管理器中定位文件。「更换文件」可以分别选择其他磁盘上的 llama-server.exe 和 GGUF。外部 Ollama、LM Studio 或远程服务器的存储由各自服务管理。
 
-- 需要换盘时，在目标磁盘安装完整的受信任引擎，例如在解压目录运行 `./Install-Whicc.ps1 -Llama -Destination D:\whicc`。选择 `D:\whicc\runtime\llama\llama-server.exe`，保留其同目录 DLL。请勿单独挪动 LM Studio 管理的程序文件。
+- 需要换盘时，在目标磁盘安装完整的受信任引擎，例如在程序目录运行 `./Install-Whicc.ps1 -Llama -Destination D:\whicc`。选择 `D:\whicc\runtime\llama\llama-server.exe`，保留其同目录 DLL。请勿单独挪动 LM Studio 管理的程序文件。
 - 「复制模型并切换」选择新的 .gguf 文件名。程序在后台复制，检查 GGUF 标识和长度，成功后切换。不会覆盖已有文件，原文件保留。空间紧张时，先验证新模型能翻译，再自行清理不再使用的旧副本。
 - 「引擎自动查找」「模型自动查找」清除各自的手动指定。命令行查询可查看完整路径。
 

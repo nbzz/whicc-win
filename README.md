@@ -5,6 +5,8 @@
   <p><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 </div>
 
+**[下载 Windows 11 x64 版](https://github.com/nbzz/whicc-win/releases/latest)** · 双击 `.msi` 安装，或解压 `.zip` 直接运行。模型和运行库需[另行安装](windows-native/INSTALL.md)。
+
 **复制给 Agent，一句话部署**
 
 > 请按 https://github.com/nbzz/whicc-win 的 windows-native/INSTALL.md 部署本地字幕，复用已有文件，保留我的设置，配置 CUDA 版 Nemotron 3.5 ASR 和混元 Hy-MT3 7B Q8，播放示例验证双语字幕。
@@ -70,7 +72,7 @@
 <details>
 <summary>手动部署、其他翻译服务与隐私</summary>
 
-在解压目录中打开 PowerShell，按需选一条安装命令。发布包不含模型和运行库，安装前请核对 ZIP 的 SHA-256，并阅读[第三方许可](windows-native/THIRD_PARTY.md)。
+在 `whicc.exe` 所在目录打开 PowerShell，按需选一条安装命令。请先核对下载文件的 SHA-256，并阅读[第三方许可](windows-native/THIRD_PARTY.md)。
 
 | 方案 | PowerShell | 预计下载 |
 | --- | --- | ---: |

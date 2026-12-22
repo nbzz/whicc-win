@@ -5,6 +5,8 @@
   <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
 </div>
 
+**[Download for Windows 11 x64](https://github.com/nbzz/whicc-win/releases/latest)** · Run the `.msi` installer or extract the portable `.zip`. [Install models and runtimes separately](windows-native/INSTALL.md).
+
 **Copy this prompt into your agent to get started**
 
 > Follow windows-native/INSTALL.md in https://github.com/nbzz/whicc-win to set up local captions, reuse existing files, preserve my settings, configure Nemotron 3.5 ASR with CUDA and Hy-MT3 7B Q8, and play the sample to verify bilingual captions.
@@ -70,7 +72,7 @@ Local translation works well for long streams and private meetings. If a game ne
 <details>
 <summary>Manual setup, other providers, and privacy</summary>
 
-Verify the ZIP's SHA-256 and review the [third-party licenses](windows-native/THIRD_PARTY.md). The package excludes models and inference runtimes. Extract it, open PowerShell in the extracted folder, and choose one command.
+Verify the download's SHA-256 and review the [third-party licenses](windows-native/THIRD_PARTY.md). Open PowerShell in the folder containing `whicc.exe` and choose one command.
 
 | Setup | PowerShell | Download |
 | --- | --- | ---: |
