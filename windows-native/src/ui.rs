@@ -154,6 +154,8 @@ struct App {
     began: Instant,
     elapsed: u64,
     hover: Option<Instant>,
+    feedback: Option<Instant>,
+    feedback_right: bool,
     picker: Option<Picker>,
     edit_font: HFONT,
     editing: bool,
@@ -243,6 +245,8 @@ impl App {
         let s = self.session.as_ref();
         let h = handles();
         Status {
+            feedback: self.feedback.is_some(),
+            feedback_right: self.feedback_right,
             scroll: self.scroll,
             tab: self.tab,
             hot: self.hot,
@@ -473,6 +477,8 @@ impl App {
         }
     }
     fn change(&mut self, action: Action, i: usize) {
+        let history = self.scroll;
+        let was_article = self.cfg.reading_article();
         let s = &mut self.cfg;
         let mut restart = false;
         let mut reload_mt = false;
@@ -628,6 +634,13 @@ impl App {
             Action::Article | Action::Layout(_) | Action::Content(_) | Action::ResetStyle
         ) {
             self.reset_layout();
+            // Article offsets count wrapped lines; ordinary offsets count pairs.
+            if !was_article
+                && !self.cfg.reading_article()
+                && matches!(action, Action::Layout(_) | Action::Content(_))
+            {
+                self.scroll = history.min(self.rows().len().saturating_sub(1));
+            }
         }
         if reload_mt {
             if let Some(t) = &mut self.session {
@@ -856,8 +869,8 @@ fn default_height(s: &Settings) -> i32 {
         return (s.font as f32 * 1.52).round() as i32 * 4 + 32;
     }
     let base = match (s.centered, s.mode == Mode::Both) {
-        (true, true) => 126,
-        (true, false) => 88,
+        (true, true) => 220,
+        (true, false) => 116,
         (false, true) => 210,
         (false, false) => 108,
     };
@@ -1036,7 +1049,15 @@ unsafe fn bar_position(show: bool) {
     }
     let scale = scale_for(h.hud);
     let (w, b, gap) = (
-        (panel::bar_width(with(|a| a.scroll > 0)) * scale).round() as i32,
+        (with(|a| {
+            panel::bar_width(a.scroll > 0)
+                + if a.feedback.is_some() {
+                    panel::FEEDBACK_WIDTH
+                } else {
+                    0.
+                }
+        }) * scale)
+            .round() as i32,
         (48. * scale).round() as i32,
         (8. * scale) as i32,
     );
@@ -1050,7 +1071,23 @@ unsafe fn bar_position(show: bool) {
     } else {
         upper
     };
-    let x = (r.right - w).clamp(work.left, (work.right - w).max(work.left));
+    // At the left edge grow rightwards instead of pushing buttons away from the cursor.
+    let (right, flipped) = with(|a| {
+        let right = a.feedback.is_some() && r.right - w < work.left;
+        let flipped = a.feedback_right != right;
+        a.feedback_right = right;
+        (right, flipped)
+    });
+    let anchor = r.right - w
+        + if right {
+            (panel::FEEDBACK_WIDTH * scale).round() as i32
+        } else {
+            0
+        };
+    let x = anchor.clamp(work.left, (work.right - w).max(work.left));
+    if flipped {
+        InvalidateRect(h.bar, null(), 0);
+    }
     let y = y.clamp(work.top, (work.bottom - b).max(work.top));
     let last = bounds(h.bar);
     let visible = IsWindowVisible(h.bar) != 0;
@@ -1096,8 +1133,9 @@ unsafe fn hover() {
         if under == h.hud || under == h.bar || in_gap {
             a.hover = Some(Instant::now());
         }
-        a.hover
-            .is_some_and(|t| t.elapsed() < Duration::from_millis(390))
+        a.feedback.is_some()
+            || a.hover
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(390))
     });
     bar_position(show);
     if visible != show {
@@ -1342,6 +1380,7 @@ unsafe fn configure_api(test: bool) -> Result<()> {
 unsafe fn execute(action: Action) {
     use Action::*;
     let h = handles();
+    let cycling = matches!(action, CycleContent | CycleLayout);
     let action = with(|a| panel::next_toolbar_action(action, &a.cfg));
     let mut i = 0;
     if matches!(action, Tab(_)) && with(|a| a.picker.is_some()) {
@@ -1668,6 +1707,12 @@ unsafe fn execute(action: Action) {
                 return;
             }
             with(|a| a.change(action, i));
+            if cycling {
+                with(|a| a.feedback = Some(Instant::now()));
+                // The hover tip describes the *next* click. Do not show it
+                // over the confirmation of the state just selected.
+                SendMessageW(h.tips, windows_sys::Win32::UI::Controls::TTM_ACTIVATE, 0, 0);
+            }
             if action == Choose(Field::UiLanguage) {
                 refresh_language();
             }
@@ -1700,7 +1745,13 @@ unsafe fn execute(action: Action) {
             }
         }
     }
+    if cycling {
+        bar_position(true);
+    }
     redraw();
+    if cycling {
+        UpdateWindow(h.bar);
+    }
 }
 
 // D2D paints premultiplied BGRA. Only the panel background changes alpha;
@@ -2082,6 +2133,14 @@ unsafe fn event(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     }
                 }
                 redraw();
+            }
+            if with(|a| {
+                a.feedback
+                    .is_some_and(|at| at.elapsed() >= Duration::from_millis(1600))
+            }) {
+                with(|a| a.feedback = None);
+                SendMessageW(h.tips, windows_sys::Win32::UI::Controls::TTM_ACTIVATE, 1, 0);
+                InvalidateRect(h.bar, null(), 0);
             }
             let (changed, main, bar) = with(|a| {
                 let before = (a.elapsed, a.meter, a.session.is_some(), a.scroll);
@@ -2490,6 +2549,8 @@ fn run_inner(
             began: Instant::now(),
             elapsed: 0,
             hover: None,
+            feedback: None,
+            feedback_right: false,
             picker: None,
             edit_font: null_mut(),
             editing: false,
@@ -2515,7 +2576,7 @@ fn run_inner(
             edit,
         });
         let mut result = Ok(
-            serde_json::json!({"window":"ok","pages":8,"layouts":7,"article_scroll":"ok","picker":"ok","synchronous_moves":240,"language_switch":"ok","toolbar_tips":8,"api_forms":Backend::ALL.iter().filter(|b|b.api()).count()}),
+            serde_json::json!({"window":"ok","pages":8,"layouts":7,"article_scroll":"ok","center_history":"ok","mode_feedback":"ok","picker":"ok","synchronous_moves":240,"language_switch":"ok","toolbar_tips":8,"api_forms":Backend::ALL.iter().filter(|b|b.api()).count()}),
         );
         if probe {
             ensure!(!class.hIcon.is_null(), "缺少应用图标");
@@ -2569,6 +2630,23 @@ fn run_inner(
                 with(|a| a.scroll == 0 && a.article_snapshot.is_none()),
                 "段落回到最新失败"
             );
+            with(|a| {
+                a.change(Action::Layout(true), 0);
+                a.change(Action::Content(Mode::Both), 0);
+            });
+            SendMessageW(hud, WM_MOUSEWHEEL, 120 << 16, 0);
+            SendMessageW(hud, WM_PAINT, 0, 0);
+            ensure!(
+                with(|a| a.scroll == 1 && a.cfg.centered && !a.paint_error),
+                "centered history failed"
+            );
+            with(|a| {
+                a.change(Action::Layout(false), 0);
+                a.change(Action::Content(Mode::Original), 0);
+            });
+            ensure!(with(|a| a.scroll == 1), "lost history anchor");
+            SendMessageW(hud, WM_KEYDOWN, 35, 0);
+            ensure!(with(|a| a.scroll == 0), "return to live failed");
             with(|a| {
                 a.change(Action::Clear, 0);
                 a.change(Action::Layout(false), 0);
@@ -2629,18 +2707,32 @@ fn run_inner(
                 (76., Mode::Both, false, false),
             ] {
                 let sc = scale_for(bar);
+                let x = x + with(|a| {
+                    if a.feedback.is_some() && !a.feedback_right {
+                        panel::FEEDBACK_WIDTH
+                    } else {
+                        0.
+                    }
+                });
                 let pos = ((24. * sc).round() as isize) << 16 | ((x * sc).round() as isize);
                 SendMessageW(bar, WM_LBUTTONDOWN, 1, pos);
                 SendMessageW(bar, WM_LBUTTONUP, 0, pos);
                 SendMessageW(bar, WM_PAINT, 0, 0);
                 ensure!(
-                    with(|a| a.cfg.mode == mode
+                    with(|a| a.feedback.is_some()
+                        && a.cfg.mode == mode
                         && a.cfg.centered == center
                         && a.cfg.reading_article() == article
                         && !a.paint_error),
                     "toolbar cycle failed"
                 );
             }
+            with(|a| a.feedback = Some(Instant::now() - Duration::from_secs(2)));
+            SendMessageW(main, WM_TIMER, 1, 0);
+            ensure!(
+                with(|a| a.feedback.is_none()),
+                "toolbar feedback did not expire"
+            );
             if demo {
                 result = match video {
                     Some(v) => exercise_video(handles(), &v),

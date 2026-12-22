@@ -760,7 +760,7 @@ impl Canvas {
             }
             total += height + if groups.is_empty() { 0. } else { group_gap };
             groups.push((lines, height));
-            if cfg.centered || total >= available {
+            if total >= available && groups.len() >= 2 {
                 break;
             }
         }
@@ -799,7 +799,7 @@ impl Canvas {
             }
             y += height + group_gap;
         }
-        if v.hovered && !cfg.centered && (v.rows.len() > groups.len() || v.scroll > 0) {
+        if v.hovered && (v.rows.len() > groups.len() || v.scroll > 0) {
             self.scrollbar(w, h, v.scroll, v.rows.len().saturating_sub(1))?;
         }
         Ok(preferred)

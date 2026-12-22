@@ -396,6 +396,65 @@ fn toolbar_modes_fit() -> Result<()> {
                     Ok(())
                 })?;
                 assert!(c.overflow.take().is_empty(), "{name}");
+                let prefix = panel::FEEDBACK_WIDTH;
+                let offset = prefix + panel::HISTORY_WIDTH;
+                let label = panel::feedback_label(&cfg);
+                assert!(label.contains(panel::mode_name(mode)));
+                assert!(label.contains(i18n::tr(if article {
+                    "layout.article"
+                } else if centered {
+                    "layout.center"
+                } else {
+                    "layout.left"
+                })));
+                image(
+                    &c,
+                    &format!("{name}_feedback"),
+                    (panel::BAR_WIDTH + offset) as i32,
+                    48,
+                    |_, _| {
+                        let mut hits = vec![];
+                        panel::toolbar(
+                            &c,
+                            &cfg,
+                            &panel::Status {
+                                feedback: true,
+                                scroll: 2,
+                                active: true,
+                                ..Default::default()
+                            },
+                            &mut hits,
+                        )?;
+                        assert_eq!(panel::hit(&hits, prefix + 50., 24.), Action::Live);
+                        assert_eq!(panel::hit(&hits, offset + 29., 24.), Action::CycleContent);
+                        assert_eq!(panel::hit(&hits, offset + 76., 24.), Action::CycleLayout);
+                        Ok(())
+                    },
+                )?;
+                assert!(c.overflow.take().is_empty(), "{name} feedback");
+                surface(
+                    &c,
+                    (panel::BAR_WIDTH + prefix) as i32,
+                    48,
+                    1.,
+                    None,
+                    |_, _| {
+                        let mut hits = vec![];
+                        panel::toolbar(
+                            &c,
+                            &cfg,
+                            &panel::Status {
+                                feedback: true,
+                                feedback_right: true,
+                                ..Default::default()
+                            },
+                            &mut hits,
+                        )?;
+                        assert_eq!(panel::hit(&hits, 29., 24.), Action::CycleContent);
+                        assert_eq!(panel::hit(&hits, 76., 24.), Action::CycleLayout);
+                        Ok(())
+                    },
+                )?;
             }
         }
     }
@@ -606,6 +665,7 @@ fn render_states() -> Result<()> {
         ("history", false, Mode::Both, 960, 210),
         ("translated", false, Mode::Translated, 960, 108),
         ("original", false, Mode::Original, 960, 108),
+        ("center_history", true, Mode::Both, 960, 286),
         ("center", true, Mode::Both, 960, 126),
         ("center_en", true, Mode::Original, 960, 88),
         ("center_zh", true, Mode::Translated, 960, 88),
@@ -706,7 +766,6 @@ fn language_order_and_wrapping_at_multiple_dpis() -> Result<()> {
                     }
                 }
                 let expected = match mode {
-                    Mode::Both if centered => vec![true, false],
                     Mode::Both => vec![true, false, true, false],
                     Mode::Original => vec![true],
                     Mode::Translated => vec![false],

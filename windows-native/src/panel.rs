@@ -226,6 +226,8 @@ pub fn service(b: Backend) -> &'static str {
 
 #[derive(Default)]
 pub struct Status {
+    pub feedback: bool,
+    pub feedback_right: bool,
     pub scroll: usize,
     pub tab: usize,
     pub hot: Action,
@@ -264,6 +266,17 @@ pub fn hit(hits: &Hits, x: f32, y: f32) -> Action {
         .unwrap_or_default()
 }
 pub const BAR_WIDTH: f32 = 341.;
+pub const FEEDBACK_WIDTH: f32 = 202.;
+pub fn feedback_label(s: &Settings) -> String {
+    let layout = if s.reading_article() {
+        tr("layout.article")
+    } else if s.centered {
+        tr("layout.center")
+    } else {
+        tr("layout.left")
+    };
+    format!("{}  ·  {}", mode_name(s.mode), layout)
+}
 pub const HISTORY_WIDTH: f32 = 116.;
 pub fn bar_width(history: bool) -> f32 {
     BAR_WIDTH + if history { HISTORY_WIDTH } else { 0. }
@@ -303,15 +316,43 @@ pub fn toolbar_tip(a: Action, s: &Settings, active: bool, paused: bool) -> &'sta
     })
 }
 pub fn toolbar(c: &Canvas, s: &Settings, v: &Status, hits: &mut Hits) -> Result<()> {
-    let width = bar_width(v.scroll > 0);
-    let extra = width - BAR_WIDTH;
+    let buttons = bar_width(v.scroll > 0);
+    let space = if v.feedback { FEEDBACK_WIDTH } else { 0. };
+    let prefix = if v.feedback_right { 0. } else { space };
+    let width = buttons + space;
+    let extra = buttons + prefix - BAR_WIDTH;
     c.rect(0., 0., width, 48., 10., 0x525762)?;
     c.rect(1., 1., width - 2., 46., 9., 0x25272c)?;
+    if v.feedback {
+        let left = if v.feedback_right { buttons } else { 0. };
+        let failed = !v.mt_error.is_empty() && s.mode != Mode::Original;
+        let label = if failed {
+            tr("error.mt_stop").to_owned()
+        } else {
+            feedback_label(s)
+        };
+        c.label(
+            &label,
+            14.,
+            [left + 4., 0., space - 8., 48.],
+            if failed { 0xffb98a } else { 0xa6d9ff },
+            false,
+            true,
+        )?;
+        c.rect(
+            if v.feedback_right { buttons } else { prefix },
+            13.,
+            1.,
+            22.,
+            0.,
+            0x545960,
+        )?;
+    }
     if v.scroll > 0 {
-        let rect = [6., 5., 112., 38.];
+        let rect = [prefix + 6., 5., 112., 38.];
         hits.push((Live, rect));
         c.rect(
-            6.,
+            prefix + 6.,
             5.,
             112.,
             38.,

@@ -42,6 +42,17 @@ pub fn server() -> Option<PathBuf> {
         .filter(|p| p.is_file())
         .max()
 }
+pub fn configured_file(name: &str) -> Option<PathBuf> {
+    let path = fs::read_to_string(resource("model-dir.txt")).ok()?;
+    let dir = Path::new(path.trim());
+    let file = dir.join(name);
+    (dir.is_absolute() && file.is_file()).then_some(file)
+}
+
+pub fn model_file(name: &str) -> PathBuf {
+    configured_file(name).unwrap_or_else(|| resource("models").join(name))
+}
+
 fn candidates() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     if let Some(p) = env::var_os("WHICC_GGUF") {
@@ -49,7 +60,7 @@ fn candidates() -> Vec<PathBuf> {
     }
     for size in SIZES {
         let name = format!("Hy-MT3-{size}-Q8_0.gguf");
-        let local = resource("models").join(&name);
+        let local = model_file(&name);
         let studio = PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default())
             .join(".lmstudio/models/tencent")
             .join(format!("Hy-MT3-{size}-GGUF"))
@@ -68,7 +79,7 @@ pub fn preferred() -> PathBuf {
         candidates()
             .into_iter()
             .next()
-            .unwrap_or_else(|| resource("models").join(HY_7B))
+            .unwrap_or_else(|| model_file(HY_7B))
     })
     .clone()
 }

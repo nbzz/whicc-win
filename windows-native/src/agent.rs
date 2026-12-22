@@ -110,14 +110,17 @@ fn default_profile(s: &mut Settings) -> Result<Value> {
     );
     let asr = named_file(
         [
+            models::model_file(models::ASR),
             s.asr_file(),
             crate::asr::weights(),
-            crate::resource("models").join(models::ASR),
         ],
         models::ASR,
     );
     let weights = named_file(
-        std::iter::once(s.mt_file()).chain(models::options(s)),
+        models::configured_file(models::HY_7B)
+            .into_iter()
+            .chain(std::iter::once(s.mt_file()))
+            .chain(models::options(s)),
         models::HY_7B,
     );
     let engine = named_file(

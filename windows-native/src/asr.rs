@@ -144,7 +144,7 @@ fn message(kind: &str, text: &str) -> Result<()> {
 }
 
 pub fn weights() -> PathBuf {
-    let local = crate::resource("models").join(crate::models::ASR);
+    let local = crate::models::model_file(crate::models::ASR);
     crate::service::path(
         "WHICC_ASR",
         if local.is_file() {
@@ -228,6 +228,34 @@ fn recognize(language: &str, gpu: i32) -> Result<()> {
         let api = &rec.api;
         api.check((api.create)(&config, &mut rec.model))?;
         api.check((api.streaming_recognize)(rec.model, &opts, &mut rec.stream))?;
+        // CUDA may compile kernels on the first real push. Capture starts at
+        // "ready", so exercise the streaming path on a disposable stream first.
+        if gpu >= 0 {
+            let silence = [0f32; 1280];
+            for step in 0..=12 {
+                if step == 12 {
+                    api.check((api.stream_finish)(rec.stream))?;
+                } else {
+                    api.check((api.stream_push_f32)(
+                        rec.stream,
+                        silence.as_ptr(),
+                        silence.len(),
+                        16000,
+                    ))?;
+                }
+                loop {
+                    let mut result = null_mut();
+                    api.check((api.stream_next)(rec.stream, &mut result))?;
+                    if result.is_null() {
+                        break;
+                    }
+                    (api.result_destroy)(result);
+                }
+            }
+            (api.stream_close)(rec.stream);
+            rec.stream = null_mut();
+            api.check((api.streaming_recognize)(rec.model, &opts, &mut rec.stream))?;
+        }
         message("ready", if gpu < 0 { "cpu" } else { "cuda" })?;
         let mut input = io::stdin().lock();
         let mut bytes = [0u8; 1280 * 4];

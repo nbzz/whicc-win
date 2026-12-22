@@ -19,6 +19,18 @@
 | 识别和本地混元 7B | `.\Install-Whicc.ps1 -Runtime -AsrModel -Llama -TranslationModel 7B` | 10.65 GB |
 | 显存较少时用小模型 | `.\Install-Whicc.ps1 -Runtime -AsrModel -Llama -TranslationModel 1.8B` | 3.83 GB |
 
+### 下载源与模型目录
+
+默认按 Windows 区域格式或界面语言判断。中国大陆区域或简体中文优先 HF Mirror，其他地区优先 Hugging Face，失败时切换到另一源。运行库来自 GitHub。首次加载 CUDA 会先预热，再采集音频，请等到显示「识别中」。
+
+```powershell
+.\Install-Whicc.ps1 -Runtime -AsrModel -Llama -TranslationModel 7B -ModelDir 'D:\whicc 模型'
+```
+
+- 可选 `-Source Mirror` 优先镜像，`-Source Official` 仅用官方源。可用 `-MirrorUrl https://mirror.example.org` 优先尝试自建的 Hugging Face 兼容 HTTPS 镜像，再按 Source 回退。镜像请求会暴露所选模型名和 IP。
+- 在同一目录重跑原命令会续传 `.partial`。不支持续传或校验失败时可能重新下载。只有 SHA-256 匹配才会启用文件。
+- `-ModelDir` 指定本机磁盘目录，安装成功后路径保存在程序旁的 `model-dir.txt`。以后可省略此参数。更换位置时可先复制已有 GGUF 到新目录，重跑上述命令校验后重启并运行 Agent 的 `default`。保留旧文件，确认新路径可用后再自行清理。
+
 建议 7B 方案预留至少 16 GB 磁盘空间。权重使用 Q8 量化。安装器需要 Windows 自带的 curl.exe，会检查文件 SHA-256。压缩文件缓存放在 `.downloads`，完整安装后可以自行清理缓存。遇到校验失败时不要运行该文件。下载仅用于本机，模型和第三方运行库各自适用上游许可。
 
 已经有本机模型的用户只需安装缺少的组件。用 `-Runtime` 安装识别库。选择「语音识别」和「翻译服务」中的 GGUF 文件，或将它们放到程序旁的 `models` 目录。可选用已安装的 LM Studio CUDA 12 后端，或把兼容的 llama-server.exe 和依赖放在 `runtime\llama`。外部 LM Studio 服务需要在该软件中加载模型并开启 HTTP 服务。在 whicc 翻译页填写本机或局域网地址、模型 ID 和可选密钥，测试连接后点「保存并启用」。模型 ID 可通过环境变量 `WHICC_LM_MODEL` 指定。
@@ -42,7 +54,7 @@
 
 1. 在「实时字幕」选择系统音频或指定播放器。浏览器多个标签页可能共用进程。默认不使用麦克风。
 2. 选择源语言与目标语言。点击「开始」，等「识别中」再播放视频。「播放示例」在本机识别内置语音样本，使用选定服务翻译，不向扬声器播放声音。
-3. 「字幕外观」支持仅原文、仅译文、原文加译文。选择「仅译文」后可以在布局行选择「段落阅读」。滚轮回看，End 返回最新。悬停显示独立工具栏，齿轮打开主窗口。鼠标停在任一按钮上可查看操作提示，提示跟随界面语言。工具栏左侧两个图标显示当前模式。第一个依次切换双语（双气泡）、译文（地球）、原文（单气泡）。第二个用横线表示左对齐或居中，仅译文时还可切换到段落阅读（等长横线）。按住字幕正文拖动窗口。
+3. 「字幕外观」支持仅原文、仅译文、原文加译文。选择「仅译文」后可以在布局行选择「段落阅读」。居中与左对齐都能显示历史，双语字幕按原文和译文成组排列。窗口较矮时可拖高窗口或用滚轮回看，End 返回最新。切换内容和对齐时，工具栏会短暂显示当前模式。悬停显示独立工具栏，齿轮打开主窗口。鼠标停在任一按钮上可查看操作提示，提示跟随界面语言。工具栏左侧两个图标显示当前模式。第一个依次切换双语（双气泡）、译文（地球）、原文（单气泡）。第二个用横线表示左对齐或居中，仅译文时还可切换到段落阅读（等长横线）。按住字幕正文拖动窗口。
 4. 按 Ctrl + Enter 开始或停止。关闭浮窗只隐藏字幕，结束采集请点击「停止」或关闭主窗口。停止后历史仍在内存中，重新开始或退出后清空。
 
 偏好设置保存在本机的 `%LOCALAPPDATA%\WhiccNative\settings.json`。新增服务的密钥单独保存在 Windows 凭据管理器。切换自定义地址时需要重新填写对应密钥。模型 ID 与地址是可见设置，请勿在其中填写密钥。
@@ -75,6 +87,8 @@ Get-Content -Encoding UTF8 files.json
 给 Agent 的示例指令
 
 > 请按 https://github.com/nbzz/whicc-win/blob/main/windows-native/INSTALL.md 在 Windows 上安装 whicc，配置 CUDA 版 Nemotron 3.5 ASR 和混元 Hy-MT3 7B Q8，播放示例并确认中英双语字幕正常显示。
+
+如果用户指定了模型目录，将 `-ModelDir` 附在安装命令中。若已有旧模型且需要迁移，也要显式安装并校验新目录中的模型。验证时可以执行 `Start-Process .\whicc.exe -ArgumentList "--ui-test sample.json" -Wait` 并检查新生成的报告中 `streaming_ui` 为 `ok`、`history` 大于零。
 
 默认流程先运行 `{"op":"default"}`。如果提示缺少组件，按返回的参数调用安装目录中的 Install-Whicc.ps1，再运行 default。源码版从 windows-native 目录运行安装脚本时附加 `-Destination .\dist`。检查返回的 backend 为 Local、device 为 CUDA，asr 和 weights 分别指向 Nemotron 3.5 和 Hy-MT3-7B-Q8_0.gguf，再用 inspect 回读。预设按标准文件名查找，不会用 1.8B 替代 7B。自定义文件名可使用 configure 指定路径。预设只检查文件存在性，实际推理请启动后点「播放示例」。示例在本机合成，需在 Windows 设置中安装英语语音包。
 
