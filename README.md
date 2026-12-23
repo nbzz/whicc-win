@@ -14,7 +14,7 @@
 播放示例并确认中英双语字幕正常显示。
 ```
 
-[macOS 版](https://github.com/nbzz/whicc/blob/main/README.zh.md) · [硬件支持](#硬件支持) · [翻译流水线](#翻译流水线) · [代码架构](#代码架构)
+[Windows 安装包与便携版](https://github.com/nbzz/whicc-win/releases/latest) · [macOS 版](https://github.com/nbzz/whicc/blob/main/README.zh.md) · [硬件支持](#硬件支持) · [翻译流水线](#翻译流水线) · [代码架构](#代码架构)
 
 ## 字幕效果
 
@@ -50,6 +50,8 @@
 | [![实时字幕首页，英语转简体中文，显示音量和模型状态](windows-native/docs/home.png)](windows-native/docs/home.png) | [![本地翻译界面，选择混元 7B、引擎位置、上文和术语表](windows-native/docs/translation.png)](windows-native/docs/translation.png) |
 | 系统音频、麦克风或指定应用（Windows 11） | 模型、服务地址、密钥与术语表 |
 
+点击设置窗口的 **×** 或按 `Alt+F4`，可选择**在后台运行**、**退出 whicc** 或**取消**。后台运行会保留当前字幕和识别状态，点击托盘图标可恢复设置。最小化会把设置窗口留在任务栏。字幕窗口的 **×** 只隐藏字幕。
+
 ## 为什么优先用本地引擎
 
 直播里，讲者说到一半就可能改口。**本地引擎可以边听边译**，原文修订后，译文在原位更新。为避免把未确认的内容发到外部，whicc 对远程接口只提交定稿。
@@ -82,7 +84,7 @@
 
 **翻译服务** 支持 LM Studio、Ollama、Magpie、DeepL 及其他[兼容接口](windows-native/README.md#翻译设置)。地址、模型和密钥在同一页填写。**常规** 里可以管理 Windows 凭据、定位引擎和复制模型到其他磁盘。
 
-使用内置识别引擎时，音频留在本机。启用远程翻译后，定稿文本、可选上文和匹配的术语可能发给服务商。Magpie 即使部署在本机，也可能转发到云端。关闭设置或字幕窗口后仍会继续采集。点击托盘图标可恢复设置，右键可停止采集或退出 whicc。
+使用内置识别引擎时，音频留在本机。启用远程翻译后，定稿文本、可选上文和匹配的术语可能发给服务商。Magpie 即使部署在本机，也可能转发到云端。
 
 </details>
 
@@ -119,6 +121,7 @@ sequenceDiagram
 
 | 环节 | 实现与取舍 |
 | --- | --- |
+| 连续语音切换语言 | [识别进程](windows-native/src/asr.rs) 每 20 ms 接收一批音频。模型已定稿但文字停止更新时，可利用最近最多 800 ms 已采集的声音找回下一句开头。短句混说和背景音乐仍可能造成漏词或误识别。 |
 | 识别与断句 | [Segmenter](windows-native/src/segment.rs) 比较前后两次识别快照，找出稳定前缀和可读边界。视觉换行不重置识别器的声学上下文。 |
 | 何时翻译 | [Captions](windows-native/src/captions.rs) 对同一句的草稿请求设置 310 ms 最小间隔，少于 3 个字符的草稿等待 400 ms。定稿直接提交。仅原文模式不启动翻译。 |
 | 哪些内容可以发送 | [RemoteScope](windows-native/src/engine.rs) 对远程目标只放行启用后新开始且已定稿的句子。切换远程地址或模型时，不补发历史、当前半句或切换前的上文。 |
@@ -132,7 +135,7 @@ Windows 客户端由 Rust 编写。主进程管理窗口、会话和字幕历史
 
 ![主进程由会话调度识别与翻译，两条路径分别通过管道和 HTTP 连接外部进程](windows-native/docs/architecture.svg)
 
-- **进程与线程**　[engine.rs](windows-native/src/engine.rs) 用容量为 32 个音频包的通道分隔采集和管道写入。识别输出与译文通过事件返回 `Session::tick`。更换翻译服务时，识别和采集可以继续运行。
+- **进程与线程**　[engine.rs](windows-native/src/engine.rs) 用容量为 128 个音频包（约 2.56 秒）的通道分隔采集和管道写入。识别输出与译文通过事件返回 `Session::tick`。更换翻译服务时，识别和采集可以继续运行。
 - **接入翻译服务**　[providers.json](windows-native/providers.json) 定义默认地址和模型，[providers.rs](windows-native/src/providers.rs) 管理地址校验和凭据范围，[service.rs](windows-native/src/service.rs) 实现请求及响应解析。新增协议需要相应的适配代码。
 - **配置与自动化**　[agent.rs](windows-native/src/agent.rs) 和设置界面共用配置文件。Agent 通过标准输入输出交换 JSON，查询只列凭据所属的服务和地址。密钥保存在 Windows 凭据管理器中。
 

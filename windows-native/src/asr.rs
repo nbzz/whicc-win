@@ -157,6 +157,188 @@ pub fn weights() -> PathBuf {
     )
 }
 
+// NeMo can finalize a phrase on token silence even while speech continues.
+// Keep only a short suffix for that case. A real pause uses a clean split.
+const QUIET_MS: usize = 750;
+const TAIL_SAMPLES: usize = 800 * 16;
+
+#[derive(Default)]
+struct Progress {
+    last: String,
+    unchanged: usize,
+    endpoint: bool,
+}
+impl Progress {
+    fn update(&mut self, text: &str, done: bool) {
+        if !text.is_empty() {
+            self.endpoint = done;
+            if self.last != text {
+                self.last.clear();
+                self.last.push_str(text);
+                self.unchanged = 0;
+            }
+        }
+    }
+
+    // Ignore forced splits and short utterances
+    // unless a natural endpoint actually follows a sustained decoding stall.
+    fn recovery_len(&self, elapsed: usize, available: usize) -> usize {
+        if !self.endpoint || elapsed <= 16000 || self.unchanged < 480 * 16 {
+            return 0;
+        }
+        // A token becomes visible after its audio. Keep up to one 320 ms
+        // inference step of preceding audio for the onset of the next word.
+        available
+            .min(self.unchanged.saturating_add(320 * 16))
+            .min(TAIL_SAMPLES)
+    }
+}
+
+#[derive(Default)]
+struct Pause {
+    peak_power: f32,
+    quiet: usize,
+    deep_quiet: usize,
+    zeroes: usize,
+    elapsed: usize,
+}
+impl Pause {
+    fn observe(&mut self, packet: &[f32]) -> Option<usize> {
+        for (i, frame) in packet.chunks(160).enumerate() {
+            let power = frame.iter().map(|x| x * x).sum::<f32>() / frame.len() as f32;
+            self.elapsed += frame.len();
+            self.peak_power = power.max(self.peak_power * 0.994);
+            self.deep_quiet = if power <= self.peak_power * 0.0001 {
+                self.deep_quiet + frame.len()
+            } else {
+                0
+            };
+            self.zeroes = if power == 0. {
+                self.zeroes + frame.len()
+            } else {
+                0
+            };
+            self.quiet = if power <= self.peak_power * 0.0016 {
+                self.quiet + frame.len()
+            } else {
+                0
+            };
+            // Allow a sustained quiet interval for soft word endings.
+            // A digital cut can be much shorter than a natural pause.
+            if self.elapsed >= 16000
+                && self.peak_power > 0.
+                && (self.quiet >= QUIET_MS * 16
+                    || self.deep_quiet >= 520 * 16
+                    || self.zeroes >= 50 * 16)
+            {
+                return Some(i * 160 + frame.len());
+            }
+        }
+        None
+    }
+}
+
+#[derive(Default)]
+struct StreamState {
+    pause: Pause,
+    progress: Progress,
+    recognized: bool,
+    force: bool,
+    after_pause: bool,
+    padding: usize,
+    peak: f32,
+}
+
+impl StreamState {
+    // Give very faint sources some headroom at the beginning of a fresh
+    // stream. Only reduce gain as louder audio arrives. Never look ahead,
+    // clip, or change the level used to detect pauses or drive the meter.
+    fn gain(&mut self, samples: &[f32]) -> f32 {
+        self.peak = samples
+            .iter()
+            .copied()
+            .map(f32::abs)
+            .fold(self.peak, f32::max);
+        (0.8 / self.peak.max(0.1)).max(1.)
+    }
+
+    fn skip_padding(&self, samples: &[f32], finish: bool) -> bool {
+        self.after_pause && !finish && samples.iter().all(|&x| x == 0.)
+    }
+
+    // SAFETY: rec must own an open stream. A finished stream is drained
+    // here and must be closed before pushing any more audio.
+    unsafe fn push(&mut self, rec: &Recognizer, samples: &[f32], finish: bool) -> Result<()> {
+        if self.skip_padding(samples, finish) {
+            self.padding = (self.padding + samples.len()).min(1280);
+            return Ok(());
+        }
+        self.after_pause = false;
+        let api = &rec.api;
+        unsafe {
+            if !samples.is_empty() {
+                // Retain up to one 80 ms encoder frame of real silence for
+                // onset context. Audio has already arrived, so no extra wait.
+                if self.padding != 0 {
+                    let zeros = [0f32; 1280];
+                    api.check((api.stream_push_f32)(
+                        rec.stream,
+                        zeros.as_ptr(),
+                        self.padding,
+                        16000,
+                    ))?;
+                    self.padding = 0;
+                }
+                let gain = self.gain(samples);
+                let mut boosted = [0.; crate::audio::BLOCK];
+                let samples = if gain > 1. {
+                    for (v, &s) in boosted.iter_mut().zip(samples) {
+                        *v = s * gain;
+                    }
+                    &boosted[..samples.len()]
+                } else {
+                    samples
+                };
+                api.check((api.stream_push_f32)(
+                    rec.stream,
+                    samples.as_ptr(),
+                    samples.len(),
+                    16000,
+                ))?;
+            }
+            let forced = self.force;
+            if finish {
+                api.check((api.stream_finish)(rec.stream))?;
+            } else if self.force {
+                api.check((api.stream_force_endpoint)(rec.stream))?;
+                self.force = false;
+            }
+            loop {
+                let mut result = null_mut();
+                api.check((api.stream_next)(rec.stream, &mut result))?;
+                if result.is_null() {
+                    break;
+                }
+                let done = (api.result_is_final)(result);
+                let ptr = (api.result_transcript)(result, 0);
+                let text = if ptr.is_null() {
+                    String::new()
+                } else {
+                    CStr::from_ptr(ptr).to_string_lossy().trim().to_owned()
+                };
+                (api.result_destroy)(result);
+                self.force = !done && text.chars().count() >= 1200;
+                self.recognized |= !text.is_empty();
+                self.progress.update(&text, done && !forced && !finish);
+                if done || !text.is_empty() {
+                    message(if done { "final" } else { "draft" }, &text)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 fn recognize(language: &str, gpu: i32) -> Result<()> {
     let path = weights();
     ensure!(path.is_file(), crate::i18n::error("error.asr_file"));
@@ -258,9 +440,11 @@ fn recognize(language: &str, gpu: i32) -> Result<()> {
         }
         message("ready", if gpu < 0 { "cpu" } else { "cuda" })?;
         let mut input = io::stdin().lock();
-        let mut bytes = [0u8; 1280 * 4];
-        let mut force = false;
-        let mut pcm = [0f32; 1280];
+        let mut bytes = [0u8; crate::audio::BLOCK * 4];
+        let mut pcm = [0f32; crate::audio::BLOCK];
+        let mut history =
+            std::collections::VecDeque::with_capacity(TAIL_SAMPLES + crate::audio::BLOCK);
+        let mut state = StreamState::default();
         loop {
             let mut used = 0;
             while used < bytes.len() {
@@ -271,47 +455,51 @@ fn recognize(language: &str, gpu: i32) -> Result<()> {
                 used += n;
             }
             ensure!(used % 4 == 0, crate::i18n::error("error.frame"));
-            if used > 0 {
-                for (slot, data) in pcm.iter_mut().zip(bytes[..used].as_chunks::<4>().0) {
-                    *slot = f32::from_le_bytes(*data);
-                }
-                api.check((api.stream_push_f32)(
-                    rec.stream,
-                    pcm.as_ptr(),
-                    used / 4,
-                    16000,
-                ))?;
+            for (slot, data) in pcm.iter_mut().zip(bytes[..used].as_chunks::<4>().0) {
+                *slot = f32::from_le_bytes(*data);
             }
-            if used < bytes.len() {
-                api.check((api.stream_finish)(rec.stream))?;
-            } else if force {
-                api.check((api.stream_force_endpoint)(rec.stream))?;
-                force = false;
-            }
-            loop {
-                let mut result = null_mut();
-                api.check((api.stream_next)(rec.stream, &mut result))?;
-                if result.is_null() {
-                    break;
-                }
-                let done = (api.result_is_final)(result);
-                let ptr = (api.result_transcript)(result, 0);
-                let text = if ptr.is_null() {
-                    String::new()
-                } else {
-                    CStr::from_ptr(ptr).to_string_lossy().trim().to_owned()
-                };
-                (api.result_destroy)(result);
-                // Display boundaries do not reset the decoder. Bound only
-                // exceptionally long uninterrupted acoustic streams.
-                force = !done && text.chars().count() >= 1200;
-                if done || !text.is_empty() {
-                    message(if done { "final" } else { "draft" }, &text)?;
-                }
-            }
-            if used < bytes.len() {
+            let eof = used < bytes.len();
+            let samples = &pcm[..used / 4];
+            let split = if state.recognized && !eof {
+                state.pause.observe(samples)
+            } else {
+                None
+            };
+            let end = split.unwrap_or(samples.len());
+            state.progress.unchanged += end;
+            state.push(&rec, &samples[..end], eof || split.is_some())?;
+            if eof {
                 break;
             }
+
+            let next = if split.is_some() {
+                &samples[end..]
+            } else {
+                // No lookahead. Count time in delivered samples, never wall
+                // time, so pausing capture cannot trigger a replay.
+                history.extend(samples.iter().copied());
+                history.drain(..history.len().saturating_sub(TAIL_SAMPLES));
+                let n = state
+                    .progress
+                    .recovery_len(state.pause.elapsed, history.len());
+                if n == 0 {
+                    continue;
+                }
+                let start = history.len() - n;
+                &history.make_contiguous()[start..]
+            };
+            (api.stream_close)(rec.stream);
+            rec.stream = null_mut();
+            api.check((api.streaming_recognize)(rec.model, &opts, &mut rec.stream))?;
+            state = StreamState {
+                after_pause: split.is_some(),
+                ..Default::default()
+            };
+            // Feed the suffix only once. Do not append it to history again.
+            for frame in next.chunks(crate::audio::BLOCK) {
+                state.push(&rec, frame, false)?;
+            }
+            history.clear();
         }
     }
     message("end", "")
@@ -326,6 +514,84 @@ pub fn worker(language: &str, gpu: i32) {
 #[cfg(all(test, target_pointer_width = "64"))]
 mod tests {
     use super::*;
+    #[test]
+    fn hard_cut_splits_inside_packet_without_clipping_next_voice() {
+        let mut p = Pause::default();
+        assert_eq!(p.observe(&[0.3; 16000]), None);
+        assert_eq!(p.observe(&[0.; 640]), None);
+        let mut packet = [0.; 320];
+        packet[160..].fill(0.02);
+        let boundary = p.observe(&packet).unwrap();
+        assert_eq!(&packet[boundary..], &[0.02; 160]);
+    }
+
+    #[test]
+    fn natural_pause_requires_sustained_relative_quiet() {
+        let mut p = Pause::default();
+        assert_eq!(p.observe(&[0.25; 16000]), None);
+        assert_eq!(p.observe(&[0.004; (QUIET_MS - 10) * 16]), None);
+        assert_eq!(p.observe(&[0.1; 160]), None);
+        assert_eq!(p.observe(&[0.002; QUIET_MS * 16]), Some(QUIET_MS * 16));
+    }
+
+    #[test]
+    fn short_speech_and_idle_stream_do_not_reset_repeatedly() {
+        let mut p = Pause::default();
+        assert_eq!(p.observe(&[0.; 32000]), None);
+        let mut p = Pause::default();
+        assert_eq!(p.observe(&[0.1; 6400]), None);
+        assert_eq!(p.observe(&[0.; 1600]), None);
+    }
+
+    #[test]
+    fn only_skip_all_zero_padding_after_pause() {
+        let mut s = StreamState::default();
+        assert!(!s.skip_padding(&[0.; 320], false));
+        s.after_pause = true;
+        assert!(s.skip_padding(&[0.; 320], false));
+        assert!(!s.skip_padding(&[0., 1e-9], false));
+        assert!(!s.skip_padding(&[], true));
+    }
+
+    #[test]
+    fn faint_input_has_bounded_gain_without_clipping_or_pumping() {
+        let mut s = StreamState::default();
+        assert_eq!(s.gain(&[0.]), 8.);
+        assert_eq!(s.gain(&[0.003]), 8.);
+        assert_eq!(s.gain(&[-0.4]), 2.);
+        assert_eq!(s.gain(&[0.01]), 2.);
+        assert_eq!(s.gain(&[1.]), 1.);
+    }
+
+    #[test]
+    fn replay_only_covers_stalled_audio_after_a_native_endpoint() {
+        let mut progress = Progress::default();
+        progress.update("hello", false);
+        progress.unchanged = 600 * 16;
+        progress.update("hello", false);
+        assert_eq!(progress.recovery_len(32000, 32000), 0);
+        progress.update("hello", true);
+        assert_eq!(progress.recovery_len(32000, 32000), TAIL_SAMPLES);
+        assert_eq!(progress.recovery_len(32000, 320), 320);
+        assert_eq!(progress.recovery_len(16000, 32000), 0);
+        progress.unchanged = 32000;
+        assert_eq!(progress.recovery_len(32000, 32000), TAIL_SAMPLES);
+        progress.update("hola", false);
+        assert_eq!(progress.recovery_len(32000, 32000), 0);
+        assert_eq!(progress.unchanged, 0);
+    }
+
+    #[test]
+    fn final_revision_or_short_gap_never_replays_the_last_word() {
+        let mut progress = Progress::default();
+        progress.update("good", false);
+        progress.unchanged = 32000;
+        progress.update("goodbye", true);
+        assert_eq!(progress.recovery_len(32000, 32000), 0);
+        progress.unchanged = 3200;
+        assert_eq!(progress.recovery_len(32000, 32000), 0);
+    }
+
     // Win64 layout from the pinned 0.3.1 header. Newer revisions of the
     // public header may add fields. Update both sides with the pinned DLL.
     #[test]

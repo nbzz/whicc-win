@@ -82,6 +82,7 @@ fn with<T: Default>(f: impl FnOnce(&mut App) -> T) -> T {
             .unwrap_or_default()
     })
 }
+mod close;
 mod tray;
 const GROW_HUD: u32 = WM_APP + 1;
 const WM_MOUSELEAVE: u32 = 0x02a3;
@@ -1538,7 +1539,24 @@ unsafe fn execute(action: Action) {
         }
         None => return,
         CloseSettings => {
+            use close::Choice;
+            if IsWindowEnabled(h.main) == 0 {
+                SetForegroundWindow(GetLastActivePopup(h.main));
+                return;
+            }
             close_picker();
+            let probe = with(|a| a.probe);
+            match close::ask(h.main, probe.then_some(Choice::Background)) {
+                Ok(Choice::Background) => {}
+                Ok(Choice::Quit) => return execute(Exit),
+                Ok(Choice::Cancel) => return,
+                Err(_) => {
+                    if !probe {
+                        alert(tr("close.failed"));
+                    }
+                    return;
+                }
+            }
             with(|a| {
                 a.focus = Option::None;
                 a.hot = Action::None;
@@ -2599,7 +2617,7 @@ fn run_inner(
             edit,
         });
         let mut result = Ok(
-            serde_json::json!({"window":"ok","pin_focus":"ok","close_hides":"ok","pages":8,"layouts":7,"article_scroll":"ok","center_history":"ok","mode_feedback":"ok","picker":"ok","app_capture_supported":crate::sources::app_capture_supported(),"disabled_app_hover":"ok","synchronous_moves":240,"language_switch":"ok","toolbar_tips":8,"api_forms":Backend::ALL.iter().filter(|b|b.api()).count()}),
+            serde_json::json!({"window":"ok","pin_focus":"ok","close_hides":"ok","close_choices":"ok","pages":8,"layouts":7,"article_scroll":"ok","center_history":"ok","mode_feedback":"ok","picker":"ok","app_capture_supported":crate::sources::app_capture_supported(),"disabled_app_hover":"ok","synchronous_moves":240,"language_switch":"ok","toolbar_tips":8,"api_forms":Backend::ALL.iter().filter(|b|b.api()).count()}),
         );
         if probe {
             ensure!(!class.hIcon.is_null(), "缺少应用图标");
@@ -2616,6 +2634,17 @@ fn run_inner(
                         );
                     }
                 }
+            }
+            // Exercise real native command links without closing the probe.
+            for choice in [
+                close::Choice::Cancel,
+                close::Choice::Background,
+                close::Choice::Quit,
+            ] {
+                ensure!(
+                    close::ask(main, Some(choice))? == choice,
+                    "wrong close dialog action"
+                );
             }
             SendMessageW(main, WM_CLOSE, 0, 0);
             ensure!(

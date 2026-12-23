@@ -55,8 +55,9 @@ fn catalogs() {
 fn main() {
     catalogs();
     println!("cargo:rerun-if-changed=whicc.rc");
+    println!("cargo:rerun-if-changed=whicc.manifest");
     println!("cargo:rerun-if-changed=whicc.ico");
     embed_resource::compile("whicc.rc", embed_resource::NONE)
-        .manifest_optional()
+        .manifest_required()
         .unwrap();
 }

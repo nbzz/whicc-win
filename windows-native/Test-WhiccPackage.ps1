@@ -42,7 +42,7 @@ try {
         $report = Get-Content -LiteralPath (Join-Path $dir "$command.json") -Raw -Encoding utf8 | ConvertFrom-Json
         if ($command -eq 'doctor' -and -not $report.fonts) {throw 'Missing fonts'}
         if ($command -eq 'window-test' -and $report.api_forms -lt 14) {throw 'Missing inline provider forms'}
-        if ($command -eq 'window-test' -and ($report.toolbar_tips -ne 8 -or $report.pages -ne 8 -or $report.layouts -ne 7 -or $report.disabled_app_hover -ne 'ok' -or $report.article_scroll -ne 'ok' -or $report.center_history -ne 'ok' -or $report.mode_feedback -ne 'ok' -or $report.language_switch -ne 'ok')) {throw 'UI smoke test failed'}
+        if ($command -eq 'window-test' -and ($report.close_choices -ne 'ok' -or $report.close_hides -ne 'ok' -or $report.toolbar_tips -ne 8 -or $report.pages -ne 8 -or $report.layouts -ne 7 -or $report.disabled_app_hover -ne 'ok' -or $report.article_scroll -ne 'ok' -or $report.center_history -ne 'ok' -or $report.mode_feedback -ne 'ok' -or $report.language_switch -ne 'ok')) {throw 'UI smoke test failed'}
     }
     # Offline installer checks. The empty runtime marker skips all network access.
     & {

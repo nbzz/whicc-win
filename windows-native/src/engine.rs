@@ -126,7 +126,7 @@ struct Input {
 // the recognizer 1.44 s to flush, then stop feeding zeros. No threshold:
 // even a very quiet voice is passed through intact.
 #[derive(Default)]
-struct SilenceGate(std::cell::Cell<u8>);
+struct SilenceGate(std::cell::Cell<u32>);
 impl SilenceGate {
     fn pass(&self, peak: f32) -> bool {
         if peak > 0. {
@@ -134,7 +134,7 @@ impl SilenceGate {
             return true;
         }
         let n = self.0.get();
-        if n >= 18 {
+        if n >= audio::SILENCE_BLOCKS {
             return false;
         }
         self.0.set(n + 1);
@@ -156,7 +156,7 @@ fn capture(
         replay,
         video,
     } = input;
-    let (samples, recv) = mpsc::sync_channel::<Vec<u8>>(32);
+    let (samples, recv) = mpsc::sync_channel::<Vec<u8>>((2560 / audio::BLOCK_MS) as usize);
     thread::spawn(move || {
         while let Ok(packet) = recv.recv() {
             if pipe.write_all(&packet).is_err() {
@@ -197,12 +197,12 @@ fn capture(
             for i in 0..rounds {
                 audio::sample(active, deliver)?;
                 if i + 1 < rounds {
-                    for _ in 0..20 {
+                    for _ in 0..1600 / audio::BLOCK_MS {
                         if !active() {
                             return Ok(());
                         }
-                        deliver(&[0.; 1280])?;
-                        thread::sleep(Duration::from_millis(80));
+                        deliver(&[0.; audio::BLOCK])?;
+                        thread::sleep(Duration::from_millis(audio::BLOCK_MS.into()));
                     }
                 }
             }
@@ -536,7 +536,7 @@ mod tests {
     #[test]
     fn silence_gate_does_not_clip_quiet_speech() {
         let gate = super::SilenceGate::default();
-        assert!((0..18).all(|_| gate.pass(0.)));
+        assert!((0..crate::audio::SILENCE_BLOCKS).all(|_| gate.pass(0.)));
         assert!(!gate.pass(0.));
         assert!(gate.pass(0.00000001));
         assert!(gate.pass(0.));

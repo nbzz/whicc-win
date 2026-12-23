@@ -6,7 +6,10 @@ use std::{
 use windows::Win32::{Media::Audio::*, System::Com::*};
 
 const RATE: u32 = 16_000;
-const BLOCK: usize = 1280;
+// Hand decoded samples to ASR independently of its larger inference stride.
+pub(crate) const BLOCK_MS: u32 = 20;
+pub(crate) const BLOCK: usize = (RATE * BLOCK_MS / 1000) as usize;
+pub(crate) const SILENCE_BLOCKS: u32 = 1440 / BLOCK_MS;
 
 // Each input frame covers RATE units, each output frame covers native_rate
 // units. Fractional coverage carries across WASAPI packets, even at 44.1 kHz.
@@ -206,7 +209,9 @@ pub fn capture(
             if stream.GetNextPacketSize()? == 0 {
                 // Loopback devices can stop delivering packets when paused.
                 // Drain the model's lookahead without running on silence forever.
-                if last.elapsed() > Duration::from_millis(150 + 80 * padded) && padded < 18 {
+                if last.elapsed() > Duration::from_millis((150 + BLOCK_MS * padded).into())
+                    && padded < SILENCE_BLOCKS
+                {
                     mixer.samples.resize(BLOCK, 0.);
                     deliver(&mixer.samples)?;
                     mixer.samples.clear();
@@ -343,14 +348,14 @@ pub fn sample(
     let pcm = demo_pcm()?;
     let mut mixer = Mixer::new(rate);
     let mut deadline = Instant::now();
-    for packet in pcm.chunks((rate * 80 / 1000 * 2) as usize) {
+    for packet in pcm.chunks(BLOCK * 2) {
         if !running() {
             break;
         }
         for sample in packet.as_chunks::<2>().0 {
             mixer.push(i16::from_le_bytes([sample[0], sample[1]]) as f32 / 32768.);
         }
-        deadline = (deadline + Duration::from_millis(80)).max(Instant::now());
+        deadline = (deadline + Duration::from_millis(BLOCK_MS.into())).max(Instant::now());
         thread::sleep(deadline.saturating_duration_since(Instant::now()));
         deliver(&mixer.samples)?;
         mixer.samples.clear();

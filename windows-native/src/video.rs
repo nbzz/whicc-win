@@ -129,15 +129,15 @@ impl Video {
                     pending.extend_from_slice(chunk);
                 }
                 let gain = 0.75 / f32::from_bits(self.pilot.load(Ordering::Relaxed));
-                while pending.len() >= 1280 {
-                    let mut packet = [0f32; 1280];
+                while pending.len() >= crate::audio::BLOCK {
+                    let mut packet = [0f32; crate::audio::BLOCK];
                     for (v, s) in packet.iter_mut().zip(&pending) {
                         *v = (*s * gain).clamp(-1., 1.);
                     }
-                    pending.drain(..1280);
+                    pending.drain(..crate::audio::BLOCK);
                     deliver(&packet)?;
                     let n = self.blocks.fetch_add(1, Ordering::Relaxed) + 1;
-                    if n * 80 >= self.seconds * 1000 + 960 {
+                    if n * crate::audio::BLOCK_MS >= self.seconds * 1000 + 960 {
                         complete.set(true);
                         break;
                     }

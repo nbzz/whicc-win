@@ -14,7 +14,7 @@ to install whicc on Windows, set up Nemotron 3.5 ASR with CUDA and Hy-MT3 7B Q8,
 then play the sample and verify that English captions and Chinese translations appear.
 ```
 
-[macOS version](https://github.com/nbzz/whicc) · [Hardware](#hardware) · [Translation pipeline](#translation-pipeline) · [Architecture](#architecture)
+[Windows installer and portable ZIP](https://github.com/nbzz/whicc-win/releases/latest) · [macOS version](https://github.com/nbzz/whicc) · [Hardware](#hardware) · [Translation pipeline](#translation-pipeline) · [Architecture](#architecture)
 
 ## Caption modes
 
@@ -50,6 +50,8 @@ then play the sample and verify that English captions and Chinese translations a
 | [![Audio levels and model status for English to Chinese captions](windows-native/docs/home-en.png)](windows-native/docs/home-en.png) | [![Local translation settings for Hy-MT3 7B, context, and glossary](windows-native/docs/translation-en.png)](windows-native/docs/translation-en.png) |
 | Capture system audio, the microphone, or one app (Windows 11). | Choose a model, endpoint, API key, and glossary. |
 
+Click **×** in Settings or press `Alt+F4` to choose **Run in the background**, **Quit whicc**, or **Cancel**. Background mode preserves the current captions and recognition state. Click the system tray icon to reopen Settings. Minimizing keeps Settings on the taskbar. The **×** on the caption overlay only hides the overlay.
+
 ## Why run locally?
 
 **Local translation can start before the speaker finishes a sentence.** If the recognizer revises an earlier word, whicc updates the translation in place. Remote providers receive finalized sentences only, keeping provisional text on your PC.
@@ -82,7 +84,7 @@ The default local setup downloads about 10.65 GB. Allow at least 16 GB of free d
 
 **Translation** supports LM Studio, Ollama, Magpie, DeepL, and [other providers](windows-native/README.md#翻译设置). Enter the endpoint, model, and API key on one page. **General** lets you manage Windows credentials, locate the engine, and copy models to another drive.
 
-The built-in recognizer keeps audio on your PC. Remote translation may send finalized text, optional context, and matching glossary entries to the provider. A local Magpie instance may forward requests to the cloud. Closing settings or the overlay keeps capture running. Click the system tray icon to reopen settings, or right-click it to stop capture or quit whicc.
+The built-in recognizer keeps audio on your PC. Remote translation may send finalized text, optional context, and matching glossary entries to the provider. A local Magpie instance may forward requests to the cloud.
 
 </details>
 
@@ -119,6 +121,7 @@ sequenceDiagram
 
 | Stage | Implementation |
 | --- | --- |
+| Language switches in continuous speech | The [ASR worker](windows-native/src/asr.rs) receives audio every 20 ms. If the transcript stalls and the model finalizes a phrase, the worker can reuse up to 800 ms of captured audio to recover the next phrase’s opening words. Short language switches and background music can still cause missed or incorrect words. |
 | Segmentation | [Segmenter](windows-native/src/segment.rs) compares successive transcripts to find stable prefixes and readable boundaries. Wrapping a line preserves the recognizer's acoustic context. |
 | Timing | [Captions](windows-native/src/captions.rs) spaces draft requests for the same sentence at least 310 ms apart. Drafts under three characters wait 400 ms. Final sentences go straight to the queue. Original-only mode skips translation. |
 | Remote requests | [RemoteScope](windows-native/src/engine.rs) allows only finalized sentences that began after enabling the destination. Switching endpoints or models excludes history, the current partial sentence, and earlier context. |
@@ -132,7 +135,7 @@ The Rust main process manages windows, sessions, and caption history. The speech
 
 ![The main process connects to the ASR worker through pipes and to the translation service over HTTP](windows-native/docs/architecture.en.svg)
 
-- **Processes and threads** — [engine.rs](windows-native/src/engine.rs) buffers up to 32 audio packets between capture and pipe writes. Recognition and translation events return to `Session::tick`. Capture and recognition can continue while you switch translation services.
+- **Processes and threads** — [engine.rs](windows-native/src/engine.rs) buffers up to 128 audio packets (about 2.56 seconds) between capture and pipe writes. Recognition and translation events return to `Session::tick`. Capture and recognition can continue while you switch translation services.
 - **Providers** — [providers.json](windows-native/providers.json) defines default endpoints and models. [providers.rs](windows-native/src/providers.rs) validates endpoints and scopes credentials. [service.rs](windows-native/src/service.rs) sends requests and parses responses. New protocols need an adapter.
 - **Automation** — [agent.rs](windows-native/src/agent.rs) shares the app's settings file and exchanges JSON over standard input and output. Credential queries list services and endpoints. Windows Credential Manager stores the keys.
 

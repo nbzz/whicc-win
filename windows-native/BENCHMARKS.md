@@ -26,7 +26,7 @@ Start-Process .\dist\whicc.exe -ArgumentList '--summarize-test target/run.json t
 Remove-Item Env:WHICC_TEST_PROCESS,Env:WHICC_GGUF,Env:WHICC_TEST_PROGRESS
 ~~~
 
-`WHICC_TEST_PROGRESS` 每 30 秒写一行，依次是回环计时毫秒、累计 80 ms 音频块、最新分组编号、已提交且未完成的组数、播放断流次数。另设 `WHICC_TEST_ARTICLE=1` 可以验证仅译文的段落模式，`WHICC_TEST_CONTEXT=1` 加入上文，`WHICC_TEST_GLOSSARY` 指向可选 TSV 文件。视频诊断不读取个人偏好，未设置时使用双语连续阅读、不带上文。应用正常启动默认参考上文。诊断使用保守的字幕对齐资源上限，SRT 超过 512000 字节或参考词数乘识别词数超过 5 亿时只出本机分段统计。
+`WHICC_TEST_PROGRESS` 每 30 秒写一行，依次是回环计时毫秒、累计音频块数（v0.1.4 起每块 20 ms，旧版每块 80 ms）、最新分组编号、已提交且未完成的组数、播放断流次数。另设 `WHICC_TEST_ARTICLE=1` 可以验证仅译文的段落模式，`WHICC_TEST_CONTEXT=1` 加入上文，`WHICC_TEST_GLOSSARY` 指向可选 TSV 文件。视频诊断不读取个人偏好，未设置时使用双语连续阅读、不带上文。应用正常启动默认参考上文。诊断使用保守的字幕对齐资源上限，SRT 超过 512000 字节或参考词数乘识别词数超过 5 亿时只出本机分段统计。
 
 默认报告不包含语音内容。仅在允许记录文本的测试素材上，可以把 `WHICC_TEST_REVIEW` 设为一个未占用的本地文件名，保存分段原文和译文供质检。该文件不应加入 Git 或发行包。请在独立 PowerShell 窗口测试，完成后关闭该窗口以免复用诊断环境变量。
 

@@ -1,6 +1,7 @@
 1 ICON "whicc.ico"
 
 #include <windows.h>
+1 RT_MANIFEST "whicc.manifest"
 // Inline child of the translation settings page. Layout follows the canvas scale.
 200 DIALOGEX 0, 0, 360, 110
 STYLE DS_CONTROL | DS_SETFONT | WS_CHILD | WS_CLIPCHILDREN
@@ -16,8 +17,8 @@ BEGIN
 END
 
 1 VERSIONINFO
- FILEVERSION 0,1,3,0
- PRODUCTVERSION 0,1,3,0
+ FILEVERSION 0,1,4,0
+ PRODUCTVERSION 0,1,4,0
  FILEOS 0x40004
  FILETYPE 1
 BEGIN
@@ -27,11 +28,11 @@ BEGIN
    BEGIN
      VALUE "CompanyName", "whicc contributors\0"
      VALUE "FileDescription", "whicc - Windows live captions\0"
-     VALUE "FileVersion", "0.1.3\0"
+     VALUE "FileVersion", "0.1.4\0"
      VALUE "InternalName", "whicc\0"
      VALUE "OriginalFilename", "whicc.exe\0"
      VALUE "ProductName", "whicc\0"
-     VALUE "ProductVersion", "0.1.3\0"
+     VALUE "ProductVersion", "0.1.4\0"
    END
  END
  BLOCK "VarFileInfo"
