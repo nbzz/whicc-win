@@ -82,6 +82,7 @@ fn with<T: Default>(f: impl FnOnce(&mut App) -> T) -> T {
             .unwrap_or_default()
     })
 }
+mod tray;
 const GROW_HUD: u32 = WM_APP + 1;
 const WM_MOUSELEAVE: u32 = 0x02a3;
 #[derive(Default)]
@@ -141,6 +142,8 @@ struct App {
     canvas: Canvas,
     session: Option<Session>,
     last: VecDeque<Pair>,
+    reader: crate::reading::Reader,
+    presentation: crate::video::Presentation,
     problem: String,
     demo: bool,
     scroll: usize,
@@ -158,7 +161,8 @@ struct App {
     feedback_right: bool,
     picker: Option<Picker>,
     edit_font: HFONT,
-    editing: bool,
+    tray_status: Option<&'static str>,
+    taskbar_created: u32,
     dragging: bool,
     slider: bool,
     pressed: Action,
@@ -171,6 +175,9 @@ struct App {
 impl App {
     fn start(&mut self, sample: bool) {
         self.stop();
+        self.presentation = Default::default();
+        self.canvas.reset_wraps();
+        self.reader = Default::default();
         self.last.clear();
         self.problem.clear();
         self.scroll = 0;
@@ -375,12 +382,24 @@ impl App {
             } else {
                 tr("hud.audio")
             };
+            let raw = self
+                .session
+                .as_ref()
+                .map(|s| &s.captions.rows)
+                .unwrap_or(&self.last);
+            let (rows, protect_previous) = if self.scroll == 0 && self.session.is_some() {
+                self.reader.frame(raw, cfg.mode, Instant::now())
+            } else {
+                self.reader = Default::default();
+                (std::borrow::Cow::Borrowed(raw), false)
+            };
             let mut need = 0.;
             let mut article_limit = 0;
             c.frame(dc, w, h, scale, |w, h| {
                 let view = View {
                     settings: &cfg,
-                    rows: self.rows(),
+                    rows: &rows,
+                    protect_previous,
                     hint,
                     scroll: self.scroll,
                     hovered: unsafe { IsWindowVisible(handles.bar) != 0 },
@@ -390,7 +409,7 @@ impl App {
                     let body = if let Some(s) = self.article_snapshot.as_deref() {
                         s
                     } else {
-                        live = crate::article::compose(self.rows());
+                        live = crate::article::compose(&rows);
                         &live
                     };
                     article_limit = c.article(w, h, &view, body)?;
@@ -399,6 +418,9 @@ impl App {
                 }
                 Ok(())
             })?;
+            if cfg.video.is_some() {
+                self.presentation.frame(raw, &rows);
+            }
             self.article_limit = article_limit;
             if cfg.reading_article() && self.scroll > article_limit {
                 self.scroll = article_limit;
@@ -449,6 +471,8 @@ impl App {
             }
             Field::Target if s.target != value => {
                 self.api = ApiCheck::default();
+                self.reader = Default::default();
+                self.canvas.reset_wraps();
                 s.target = value.into();
                 self.scroll = 0;
                 self.article_snapshot = None;
@@ -522,6 +546,7 @@ impl App {
                 if let Some(t) = &mut self.session {
                     t.clear();
                 }
+                self.reader = Default::default();
                 self.last.clear();
                 self.scroll = 0;
                 self.article_snapshot = None;
@@ -541,6 +566,7 @@ impl App {
                 s.centered = false;
                 s.article = true;
             }
+            Action::SplitBilingual(split) => s.split_bilingual = split,
             Action::Layout(center) => {
                 s.article = false;
                 s.centered = center;
@@ -881,50 +907,9 @@ fn default_height(s: &Settings) -> i32 {
     };
     ((base as f32 * s.font as f32 / 23.).round() as i32).max(min as i32)
 }
-// Let the user reach controls underneath a pinned overlay. Do not elevate
-// the settings window or change the saved pin preference. Explicitly showing
-// captions and switching away from settings both restore the overlay.
-unsafe fn editing_settings(active: bool) {
-    let h = handles();
-    let editing =
-        active && IsWindowVisible(h.hud) != 0 && IsIconic(h.hud) == 0 && IsIconic(h.main) == 0;
-    let changed = with(|a| {
-        if a.probe || a.editing == editing {
-            return false;
-        }
-        a.editing = editing;
-        a.cfg.pinned
-    });
-    if !changed {
-        return;
-    }
-    if editing {
-        bar_position(false);
-        with(|a| a.hover = None);
-    }
-    let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
-    for window in [h.hud, h.bar] {
-        SetWindowPos(
-            window,
-            if editing {
-                HWND_NOTOPMOST
-            } else {
-                HWND_TOPMOST
-            },
-            0,
-            0,
-            0,
-            0,
-            flags,
-        );
-    }
-    if editing {
-        SetWindowPos(h.main, HWND_TOP, 0, 0, 0, 0, flags);
-    }
-}
 unsafe fn style_hud(resize: bool) {
     let h = handles();
-    let (pin, height) = with(|a| (a.cfg.pinned && !a.editing, default_height(&a.cfg)));
+    let (pin, height) = with(|a| (a.cfg.pinned, default_height(&a.cfg)));
     let z = if pin { HWND_TOPMOST } else { HWND_NOTOPMOST };
     let r = bounds(h.hud);
     let work = workarea(h.hud);
@@ -956,17 +941,6 @@ unsafe fn style_hud(resize: bool) {
         0,
         SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE | if resize { SWP_NOZORDER } else { 0 },
     );
-    if !resize && with(|a| a.editing) {
-        SetWindowPos(
-            h.main,
-            HWND_TOP,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE,
-        );
-    }
 }
 // Use the same per-monitor hit rectangles as the layered toolbar. Keep
 // UTF-16 text alive until the corresponding native tool is removed.
@@ -1563,6 +1537,19 @@ unsafe fn execute(action: Action) {
             return;
         }
         None => return,
+        CloseSettings => {
+            close_picker();
+            with(|a| {
+                a.focus = Option::None;
+                a.hot = Action::None;
+            });
+            if tray::sync(true) {
+                ShowWindow(h.main, SW_HIDE);
+            } else if !with(|a| a.probe) {
+                ShowWindow(h.main, SW_MINIMIZE);
+            }
+            return;
+        }
         Exit => {
             if with(|a| a.copy.is_some()) {
                 alert(tr("files.copy_hint"));
@@ -1585,9 +1572,13 @@ unsafe fn execute(action: Action) {
             );
         }
         Hide | MinHud | Show => {
-            editing_settings(false);
             let hide = action != Show || IsWindowVisible(h.hud) != 0 && IsIconic(h.hud) == 0;
             if hide {
+                with(|a| {
+                    a.hover = Option::None;
+                    a.feedback = Option::None;
+                });
+                SendMessageW(h.tips, windows_sys::Win32::UI::Controls::TTM_ACTIVATE, 1, 0);
                 bar_position(false);
             }
             ShowWindow(
@@ -1716,16 +1707,11 @@ unsafe fn execute(action: Action) {
                 refresh_language();
             }
             if matches!(action, Tab(_)) {
-                if IsIconic(h.main) != 0 {
-                    ShowWindow(h.main, SW_RESTORE);
-                }
-                SetForegroundWindow(h.main);
-                editing_settings(true);
+                tray::restore();
             }
             if matches!(action, Toggle | Demo)
                 && with(|a| a.session.is_some() && (a.cfg.auto_show || action == Demo))
             {
-                editing_settings(false);
                 ShowWindow(
                     h.hud,
                     if IsIconic(h.hud) != 0 {
@@ -1875,6 +1861,12 @@ unsafe fn event(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     }
     if h.main.is_null() {
         return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+    if hwnd == h.main && msg >= 0xc000 && with(|a| a.taskbar_created == msg) {
+        if !tray::sync(true) && IsWindowVisible(h.main) == 0 {
+            ShowWindow(h.main, SW_SHOWMINNOACTIVE);
+        }
+        return 0;
     }
     let scale = scale_for(hwnd);
     let mut area = RECT::default();
@@ -2045,10 +2037,6 @@ unsafe fn event(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 SWP_NOACTIVATE | SWP_NOZORDER,
             );
         }
-        WM_ACTIVATE if hwnd == h.main => {
-            editing_settings((wp & 0xffff) != WA_INACTIVE as usize);
-            return DefWindowProcW(hwnd, msg, wp, lp);
-        }
         WM_SETTINGCHANGE if hwnd == h.main => {
             if with(|a| a.cfg.ui_language == "system" && i18n::select("system")) {
                 if with(|a| a.picker.is_some()) {
@@ -2093,6 +2081,24 @@ unsafe fn event(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             EndPaint(hwnd, &ps);
             if hwnd == h.bar {
                 sync_tips(h, scale);
+            }
+            return 0;
+        }
+        tray::REOPEN if hwnd == h.main => {
+            tray::restore();
+            return 0;
+        }
+        tray::CALLBACK if hwnd == h.main && wp == 1 => {
+            match lp as u32 {
+                WM_LBUTTONUP => tray::restore(),
+                WM_RBUTTONUP => tray::menu(),
+                _ => {}
+            }
+            return 0;
+        }
+        WM_TIMER if wp == 2 && hwnd == h.main => {
+            if !tray::sync(false) && IsWindowVisible(h.main) == 0 {
+                ShowWindow(h.main, SW_SHOWMINNOACTIVE);
             }
             return 0;
         }
@@ -2146,7 +2152,7 @@ unsafe fn event(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let ready = a.session.as_ref().is_some_and(|s| s.ready);
                 let waiting = a.session.as_ref().map(|s| s.waiting());
                 let api_changed = a.api.poll();
-                let changed = a.tick();
+                let changed = a.tick() | a.reader.due(Instant::now());
                 (
                     changed,
                     api_changed
@@ -2160,7 +2166,11 @@ unsafe fn event(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     before.2 != a.session.is_some() || before.3 != a.scroll,
                 )
             });
-            if main && IsIconic(h.main) == 0 && !with(|a| a.dragging) {
+            if main
+                && IsWindowVisible(h.main) != 0
+                && IsIconic(h.main) == 0
+                && !with(|a| a.dragging)
+            {
                 InvalidateRect(h.main, null(), 0);
             }
             if changed {
@@ -2206,9 +2216,6 @@ unsafe fn event(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     SendMessageW(h.tips, windows_sys::Win32::UI::Controls::TTM_POP, 0, 0);
                 }
                 with(|a| a.focus = None);
-                if hwnd == h.main {
-                    editing_settings(true);
-                }
             }
             if hwnd == h.hud {
                 if msg == WM_LBUTTONDOWN {
@@ -2311,9 +2318,6 @@ unsafe fn event(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if lp & (1 << 30) != 0 && !matches!(wp, 38 | 40) {
                 return 0;
             }
-            if hwnd == h.main && wp == 9 {
-                editing_settings(true);
-            }
             if hwnd == h.main && picker_key(wp) {
                 return 0;
             }
@@ -2358,7 +2362,7 @@ unsafe fn event(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_CLOSE => {
             execute(if hwnd == h.main {
-                Action::Exit
+                Action::CloseSettings
             } else {
                 Action::Hide
             });
@@ -2366,6 +2370,8 @@ unsafe fn event(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_DESTROY if hwnd == h.main => {
             KillTimer(hwnd, 1);
+            KillTimer(hwnd, 2);
+            tray::remove();
             DestroyWindow(h.tips);
             DestroyWindow(h.bar);
             DestroyWindow(h.hud);
@@ -2395,7 +2401,22 @@ fn run_inner(
 ) -> Result<serde_json::Value> {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let name = wide("WhiccNative");
+        // Only reactivate the same installation. Diagnostic windows never
+        // redirect into a running session, including during automated tests.
+        let name = if probe {
+            wide("WhiccNativeProbe")
+        } else {
+            use std::hash::{Hash, Hasher};
+            let mut hash = std::collections::hash_map::DefaultHasher::new();
+            env::current_exe()?.hash(&mut hash);
+            wide(&format!("WhiccNative-{:x}", hash.finish()))
+        };
+        if !probe && !demo {
+            let previous = FindWindowW(name.as_ptr(), wide("whicc").as_ptr());
+            if !previous.is_null() && PostMessageW(previous, tray::REOPEN, 0, 0) != 0 {
+                return Ok(serde_json::Value::Null);
+            }
+        }
         let instance = GetModuleHandleW(null());
         let class = WNDCLASSW {
             lpfnWndProc: Some(window),
@@ -2535,6 +2556,8 @@ fn run_inner(
             canvas: Canvas::new()?,
             session: None,
             last: VecDeque::new(),
+            reader: Default::default(),
+            presentation: Default::default(),
             problem: String::new(),
             demo: false,
             scroll: 0,
@@ -2552,7 +2575,8 @@ fn run_inner(
             feedback_right: false,
             picker: None,
             edit_font: null_mut(),
-            editing: false,
+            tray_status: None,
+            taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
             dragging: false,
             slider: false,
             copy: None,
@@ -2575,10 +2599,34 @@ fn run_inner(
             edit,
         });
         let mut result = Ok(
-            serde_json::json!({"window":"ok","pages":8,"layouts":7,"article_scroll":"ok","center_history":"ok","mode_feedback":"ok","picker":"ok","app_capture_supported":crate::sources::app_capture_supported(),"disabled_app_hover":"ok","synchronous_moves":240,"language_switch":"ok","toolbar_tips":8,"api_forms":Backend::ALL.iter().filter(|b|b.api()).count()}),
+            serde_json::json!({"window":"ok","pin_focus":"ok","close_hides":"ok","pages":8,"layouts":7,"article_scroll":"ok","center_history":"ok","mode_feedback":"ok","picker":"ok","app_capture_supported":crate::sources::app_capture_supported(),"disabled_app_hover":"ok","synchronous_moves":240,"language_switch":"ok","toolbar_tips":8,"api_forms":Backend::ALL.iter().filter(|b|b.api()).count()}),
         );
         if probe {
             ensure!(!class.hIcon.is_null(), "缺少应用图标");
+            let pinned = with(|a| a.cfg.pinned);
+            for pin in [true, false, pinned] {
+                with(|a| a.cfg.pinned = pin);
+                style_hud(false);
+                for state in [WA_ACTIVE, WA_INACTIVE] {
+                    SendMessageW(main, WM_ACTIVATE, state as usize, 0);
+                    for hwnd in [hud, bar] {
+                        ensure!(
+                            (GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0) == pin,
+                            "overlay lost pin"
+                        );
+                    }
+                }
+            }
+            SendMessageW(main, WM_CLOSE, 0, 0);
+            ensure!(
+                IsWindow(main) != 0 && IsWindow(hud) != 0,
+                "closing settings destroyed the app"
+            );
+            SendMessageW(hud, WM_CLOSE, 0, 0);
+            ensure!(
+                IsWindow(main) != 0 && IsWindow(hud) != 0 && IsWindowVisible(bar) == 0,
+                "closing overlay destroyed the app or left a toolbar"
+            );
             probe_controls(handles())?;
             for tab in 0..8 {
                 with(|a| a.change(Action::Tab(tab), 0));
@@ -2639,6 +2687,17 @@ fn run_inner(
                 with(|a| a.scroll == 1 && a.cfg.centered && !a.paint_error),
                 "centered history failed"
             );
+            for split in [true, false] {
+                with(|a| a.change(Action::SplitBilingual(split), 0));
+                SendMessageW(hud, WM_PAINT, 0, 0);
+                ensure!(
+                    with(|a| a.scroll == 1
+                        && a.cfg.centered
+                        && a.cfg.split_bilingual == split
+                        && !a.paint_error),
+                    "bilingual layout lost history"
+                );
+            }
             with(|a| {
                 a.change(Action::Layout(false), 0);
                 a.change(Action::Content(Mode::Original), 0);
@@ -2738,9 +2797,11 @@ fn run_inner(
                     None => exercise_demo(handles(), rounds),
                 };
             }
-            PostMessageW(main, WM_CLOSE, 0, 0);
+            execute(Action::Exit);
         } else {
             ensure!(SetTimer(main, 1, 16, None) != 0, tr("error.timer"));
+            ensure!(SetTimer(main, 2, 1000, None) != 0, tr("error.timer"));
+            tray::sync(true);
             ShowWindow(main, SW_SHOWNORMAL);
             if demo {
                 execute(Action::Demo);
@@ -2748,6 +2809,14 @@ fn run_inner(
         }
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            if msg.message == WM_KEYDOWN
+                && msg.wParam == 81
+                && GetKeyState(VK_CONTROL as i32) < 0
+                && IsWindowEnabled(main) != 0
+            {
+                execute(Action::Exit);
+                continue;
+            }
             if crate::provider_dialog::keyboard(main, &msg) {
                 continue;
             }
@@ -3005,8 +3074,16 @@ unsafe fn exercise_demo(h: Windows, rounds: u32) -> Result<serde_json::Value> {
     with(|a| {
         a.change(Action::Tab(0), 0);
         a.change(Action::Layout(false), 0);
+        a.change(Action::SplitBilingual(true), 0);
         a.change(Action::Demo, 0);
     });
+    // Exercise the close path during actual inference, not only while idle.
+    SendMessageW(h.main, WM_CLOSE, 0, 0);
+    ensure!(
+        IsWindow(h.main) != 0 && IsWindow(h.hud) != 0 && with(|a| a.session.is_some()),
+        "closing settings interrupted the demo: {}",
+        with(|a| a.problem.clone())
+    );
     let start = Instant::now();
     let mut frames = 0;
     let mut previous = None;
@@ -3021,9 +3098,14 @@ unsafe fn exercise_demo(h: Windows, rounds: u32) -> Result<serde_json::Value> {
         // Hidden HWNDs do not receive a normal invalidation region. Render
         // each distinct snapshot through the same WM_PAINT path as the user.
         let current = with(|a| {
-            a.rows()
-                .back()
-                .map(|p| (p.id, p.revision, p.translated.clone()))
+            Some(
+                a.rows()
+                    .iter()
+                    .rev()
+                    .take(2)
+                    .map(|p| (p.id, p.revision, p.translated.clone(), p.complete))
+                    .collect::<Vec<_>>(),
+            )
         });
         if current != previous {
             previous = current;
@@ -3094,6 +3176,10 @@ unsafe fn exercise_video(h: Windows, video: &crate::video::Video) -> Result<serd
             a.change(Action::Article, 0);
         } else {
             a.change(Action::Layout(false), 0);
+            a.change(
+                Action::SplitBilingual(std::env::var_os("WHICC_TEST_SPLIT").is_some()),
+                0,
+            );
         }
         a.change(Action::Demo, 0);
     });
@@ -3168,7 +3254,9 @@ unsafe fn exercise_video(h: Windows, video: &crate::video::Video) -> Result<serd
     );
     let mut report = trace.report(video)?;
     report["model"] = serde_json::json!(crate::models::name(&crate::models::preferred()));
+    report["presentation"] = with(|a| a.presentation.report());
     report["article"] = article.into();
+    report["split"] = with(|a| a.cfg.split_bilingual).into();
     report["context"] = std::env::var_os("WHICC_TEST_CONTEXT").is_some().into();
     report["window"] = serde_json::json!({"growths":growths,"max_height_px":height,"preferred_height_misses":short,"scale":scale_for(h.hud)});
     Ok(report)

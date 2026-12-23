@@ -304,6 +304,7 @@ fn live_text_effects_all_layouts() -> Result<()> {
         let render = |cfg: &Settings| {
             surface(&c, 1040, 236, 1.25, None, |w, h| {
                 let view = View {
+                    protect_previous: false,
                     settings: cfg,
                     rows: &rows,
                     hint: "",
@@ -709,6 +710,7 @@ fn render_states() -> Result<()> {
                 w,
                 h,
                 &View {
+                    protect_previous: false,
                     settings: &s,
                     rows: &technical,
                     hint: "",
@@ -721,6 +723,8 @@ fn render_states() -> Result<()> {
     }
     for (name, center, mode, w, h) in [
         ("history", false, Mode::Both, 960, 210),
+        ("split_history", false, Mode::Both, 960, 210),
+        ("split_tall", true, Mode::Both, 680, 300),
         ("translated", false, Mode::Translated, 960, 108),
         ("original", false, Mode::Original, 960, 108),
         ("center_history", true, Mode::Both, 960, 286),
@@ -731,6 +735,7 @@ fn render_states() -> Result<()> {
     ] {
         s.centered = center;
         s.mode = mode;
+        s.split_bilingual = name.starts_with("split_");
         if name == "center" {
             let row = rows.back_mut().unwrap();
             row.source = "Please stand behind the yellow line until the train stops.".into();
@@ -741,6 +746,7 @@ fn render_states() -> Result<()> {
                 w,
                 h,
                 &View {
+                    protect_previous: false,
                     settings: &s,
                     rows: &rows,
                     hint: "",
@@ -782,10 +788,16 @@ fn language_order_and_wrapping_at_multiple_dpis() -> Result<()> {
         (1., 1540, 72),
     ] {
         for centered in [true, false] {
-            for mode in [Mode::Both, Mode::Original, Mode::Translated] {
+            for (mode, split_bilingual) in [
+                (Mode::Both, false),
+                (Mode::Both, true),
+                (Mode::Original, false),
+                (Mode::Translated, false),
+            ] {
                 let cfg = Settings {
                     centered,
                     mode,
+                    split_bilingual,
                     font,
                     ..Settings::default()
                 };
@@ -796,6 +808,7 @@ fn language_order_and_wrapping_at_multiple_dpis() -> Result<()> {
                         w,
                         h,
                         &View {
+                            protect_previous: false,
                             settings: &cfg,
                             rows: &rows,
                             hint: "",
@@ -824,6 +837,7 @@ fn language_order_and_wrapping_at_multiple_dpis() -> Result<()> {
                     }
                 }
                 let expected = match mode {
+                    Mode::Both if split_bilingual => vec![true, false],
                     Mode::Both => vec![true, false, true, false],
                     Mode::Original => vec![true],
                     Mode::Translated => vec![false],
@@ -929,6 +943,7 @@ fn article_scroll_hover_and_dpi() -> Result<()> {
                     width,
                     height,
                     &View {
+                        protect_previous: false,
                         settings: &cfg,
                         rows: &rows,
                         hint: "",
@@ -987,6 +1002,7 @@ fn article_history_rollover_leaves_the_visible_page_in_place() -> Result<()> {
                 w,
                 h,
                 &View {
+                    protect_previous: false,
                     settings: &cfg,
                     rows: &rows,
                     hint: "",
@@ -1003,5 +1019,321 @@ fn article_history_rollover_leaves_the_visible_page_in_place() -> Result<()> {
     assert_eq!(live, view(suffix, 0)?);
     assert_ne!(live, view(&body, 1)?);
     assert_ne!(view(&body, usize::MAX)?, view(suffix, usize::MAX)?);
+    Ok(())
+}
+
+#[test]
+fn bilingual_tracks_do_not_reflow_each_other_or_jump_on_commit() -> Result<()> {
+    let c = Canvas::new()?;
+    for centered in [true, false] {
+        let cfg = Settings {
+            mode: Mode::Both,
+            split_bilingual: true,
+            centered,
+            font: 23,
+            ..Settings::default()
+        };
+        let render = |rows: &VecDeque<Pair>, scroll| {
+            surface(&c, 600, 240, 1., None, |w, h| {
+                c.caption(
+                    w,
+                    h,
+                    &View {
+                        protect_previous: false,
+                        settings: &cfg,
+                        rows,
+                        hint: "",
+                        scroll,
+                        hovered: false,
+                    },
+                )
+                .map(|_| ())
+            })
+        };
+        let mut rows = VecDeque::from([Pair {
+            source: "First sentence.".into(),
+            translated: "上一句。".into(),
+            committed: true,
+            complete: true,
+            ..Default::default()
+        }]);
+        let first = render(&rows, 0)?;
+        // In a tall window the same sentence must stay close to the midline.
+        let ink: Vec<_> = first
+            .as_chunks::<{ 600 * 4 }>()
+            .0
+            .iter()
+            .map(|line| {
+                line.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|px| px[0] > 180 && px[1] > 150)
+            })
+            .collect();
+        let last_source = ink[..120].iter().rposition(|&lit| lit).unwrap();
+        let first_translation = 120 + ink[120..].iter().position(|&lit| lit).unwrap();
+        let gap = first_translation - last_source - 1;
+        assert!(gap <= 24, "excessive gap: {gap}px");
+        rows.push_back(Pair {
+            source: "This is a long sentence about language learning today.".into(),
+            ..Default::default()
+        });
+        let pending = render(&rows, 0)?;
+        let half = pending.len() / 2;
+        rows[1].translated = "我以前每天学十个新单词，到了第二天却忘掉二十个单词。".into();
+        let draft = render(&rows, 0)?;
+        assert!(pending[..half] == draft[..half]);
+        assert!(pending[half..] != draft[half..]);
+        rows[1].committed = true;
+        rows[1].complete = true;
+        assert!(render(&rows, 0)? == draft);
+        assert!(render(&rows, 1)? == first);
+        rows[1].source = "Revised.".into();
+        assert!(render(&rows, 0)?[half..] == draft[half..]);
+    }
+    Ok(())
+}
+
+#[test]
+fn protect_previous_across_asymmetric_wraps() -> Result<()> {
+    let c = Canvas::new()?;
+    let first = Pair {
+        id: 1,
+        source: "A train arrives.".into(),
+        translated: "列车进站。".into(),
+        complete: true,
+        committed: true,
+        ..Default::default()
+    };
+    let next = Pair {
+        id: 2,
+        source: "The next train departs in five minutes from the station near the airport.".into(),
+        translated: "下一班列车将于五分钟后从机场附近的车站发车，请准备上车。".into(),
+        ..Default::default()
+    };
+    for centered in [true, false] {
+        for (mode, split_bilingual) in [
+            (Mode::Both, true),
+            (Mode::Both, false),
+            (Mode::Original, false),
+            (Mode::Translated, false),
+        ] {
+            let cfg = Settings {
+                mode,
+                split_bilingual,
+                centered,
+                font: 23,
+                ..Default::default()
+            };
+            let render = |rows: &VecDeque<Pair>, protect_previous, h| {
+                surface(&c, 485, h, 1., None, |w, h| {
+                    c.caption(
+                        w,
+                        h,
+                        &View {
+                            settings: &cfg,
+                            rows,
+                            scroll: 0,
+                            hovered: false,
+                            hint: "",
+                            protect_previous,
+                        },
+                    )
+                    .map(|_| ())
+                })
+            };
+            let one = VecDeque::from([first.clone()]);
+            let both = VecDeque::from([first.clone(), next.clone()]);
+            let h = if mode == Mode::Both { 116 } else { 66 };
+            if !split_bilingual {
+                assert!(render(&one, false, h)? != render(&both, true, h)?);
+                assert!(render(&both, true, h)? == render(&both, false, h)?);
+            } else {
+                let mut preview = both.clone();
+                preview[1].translated.clear();
+                let pending = render(&preview, true, h)?;
+                let old = render(&one, false, h)?;
+                let half = old.len() / 2;
+                assert!(pending[..half] != old[..half]);
+                // A pending source must not dim or move the previous translation.
+                assert!(pending[half..] == old[half..]);
+                assert!(render(&both, true, h)? == render(&both, false, h)?);
+            }
+            if split_bilingual {
+                // With two lines on each side, the old pair and the start of
+                // the incoming pair share the same screen until the hold expires.
+                let held = render(&both, true, 210)?;
+                let old = render(&one, false, 210)?;
+                let live = render(&both, false, 210)?;
+                for half in [0..485 * 105 * 4, 485 * 105 * 4..held.len()] {
+                    assert!(held[half.clone()] != old[half.clone()]);
+                    assert!(held[half.clone()] != live[half]);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn slow_phrases_share_the_same_pixels_as_one_sentence() -> Result<()> {
+    let c = Canvas::new()?;
+    let mut slow = crate::captions::Captions::default();
+    let now = std::time::Instant::now();
+    for (i, (text, translation)) in [("We", "我们"), ("are ready", "准备好"), ("to go", "出发了")]
+        .into_iter()
+        .enumerate()
+    {
+        let req = slow
+            .observe(
+                text,
+                true,
+                now + std::time::Duration::from_millis(i as u64 * 1400),
+            )
+            .unwrap();
+        slow.apply(&req, translation, true);
+    }
+    let sentence = VecDeque::from([Pair {
+        id: 50,
+        source: "We are ready to go".into(),
+        translated: "我们准备好出发了".into(),
+        committed: true,
+        complete: true,
+        ..Default::default()
+    }]);
+    for centered in [false, true] {
+        for (mode, split_bilingual) in [
+            (Mode::Both, true),
+            (Mode::Both, false),
+            (Mode::Original, false),
+            (Mode::Translated, false),
+        ] {
+            let cfg = Settings {
+                mode,
+                split_bilingual,
+                centered,
+                ..Default::default()
+            };
+            let frame = |rows: &VecDeque<Pair>| {
+                surface(&c, 800, 210, 1., None, |w, h| {
+                    c.caption(
+                        w,
+                        h,
+                        &View {
+                            settings: &cfg,
+                            rows,
+                            scroll: 0,
+                            hovered: false,
+                            hint: "",
+                            protect_previous: true,
+                        },
+                    )
+                    .map(|_| ())
+                })
+            };
+            assert!(frame(&slow.rows)? == frame(&sentence)?);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn live_history_does_not_return_on_contraction() -> Result<()> {
+    let c = Canvas::new()?;
+    let cfg = Settings {
+        mode: Mode::Both,
+        split_bilingual: true,
+        font: 23,
+        ..Default::default()
+    };
+    let render = |rows: &VecDeque<Pair>| {
+        surface(&c, 520, 180, 1., None, |w, h| {
+            c.caption(
+                w,
+                h,
+                &View {
+                    protect_previous: false,
+                    settings: &cfg,
+                    rows,
+                    hint: "",
+                    scroll: 0,
+                    hovered: false,
+                },
+            )
+            .map(|_| ())
+        })
+    };
+    let mut rows = VecDeque::from([
+        Pair {
+            id: 1,
+            source: "First.".into(),
+            translated: "第一句。".into(),
+            complete: true,
+            ..Default::default()
+        },
+        Pair {
+            id: 2,
+            source: "Second.".into(),
+            translated: "第二句。".into(),
+            ..Default::default()
+        },
+    ]);
+    let first = render(&rows)?;
+    rows[1].source =
+        "This sentence will wrap over a number of lines and push the first row out.".into();
+    let long = render(&rows)?;
+    rows[1].source = "Second.".into();
+    let short = render(&rows)?;
+    let half = first.len() / 2;
+    assert!(long[half..] == first[half..] && short[half..] == first[half..]);
+    assert!(short[..half] != first[..half]);
+    c.reset_wraps();
+    assert!(render(&rows)? == first);
+    Ok(())
+}
+
+#[test]
+fn article_hold_preserves_last_visible_lines_of_long_text() -> Result<()> {
+    let c = Canvas::new()?;
+    let cfg = Settings {
+        mode: Mode::Translated,
+        article: true,
+        font: 23,
+        ..Default::default()
+    };
+    let mut rows = VecDeque::from([Pair {
+        id: 6,
+        complete: true,
+        translated:
+            "开头。\n第二行中文，测试日语と英語。第三句比前面的句子长得多。最后一行已经显示。"
+                .into(),
+        ..Default::default()
+    }]);
+    let render = |rows: &VecDeque<Pair>, protect_previous| {
+        surface(&c, 280, 100, 1., None, |w, h| {
+            c.article(
+                w,
+                h,
+                &View {
+                    settings: &cfg,
+                    rows,
+                    scroll: 0,
+                    hovered: false,
+                    hint: "",
+                    protect_previous,
+                },
+                &article::compose(rows),
+            )
+            .map(|_| ())
+        })
+    };
+    let first = render(&rows, false)?;
+    rows.push_back(Pair {
+        id: 7,
+        translated: "接下来另一段内容正在出现。".into(),
+        ..Default::default()
+    });
+    assert!(first == render(&rows, true)?);
+    assert!(first != render(&rows, false)?);
     Ok(())
 }

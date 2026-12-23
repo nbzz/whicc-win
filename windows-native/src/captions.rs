@@ -15,6 +15,9 @@ pub enum Mode {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Pair {
     pub id: u64,
+    // Display-only grouping. Never use this as a request or history ID.
+    #[serde(skip)]
+    pub(crate) run: u64,
     pub revision: u32,
     pub source: String,
     pub translated: String,
@@ -39,6 +42,7 @@ pub struct Request {
 pub struct Captions {
     pub rows: VecDeque<Pair>,
     serial: u64,
+    last_end: Option<Instant>,
     changed: Option<Instant>,
     requested: Option<(Instant, usize)>,
 }
@@ -47,18 +51,26 @@ impl Captions {
     pub fn clear(&mut self) {
         // Do not reuse IDs while a worker may still be returning old text.
         self.rows.clear();
+        self.last_end = None;
         self.changed = None;
         self.requested = None;
     }
 
-    fn active(&mut self) -> &mut Pair {
+    fn active(&mut self, text: &str, now: Instant) -> &mut Pair {
         if self.rows.back().is_none_or(|r| r.committed) {
             self.serial += 1;
+            let run = self
+                .last_end
+                .take()
+                .filter(|last| now.saturating_duration_since(*last) < Duration::from_secs(3))
+                .and_then(|_| crate::reading::continue_run(&self.rows, text))
+                .unwrap_or(self.serial);
             if self.rows.len() == 120 {
                 self.rows.pop_front();
             }
             self.rows.push_back(Pair {
                 id: self.serial,
+                run,
                 ..Pair::default()
             });
         }
@@ -70,11 +82,11 @@ impl Captions {
     pub fn observe(&mut self, text: &str, done: bool, now: Instant) -> Option<Request> {
         let text = text.trim();
         if !text.is_empty() {
-            let row = self.active();
+            let row = self.active(text, now);
             if row.source != text {
                 if !text.starts_with(&row.source) {
-                    row.translated.clear();
-                    row.displayed_revision = 0;
+                    // Keep this utterance visible until its replacement is ready.
+                    // valid_from still blocks late tokens from the superseded source.
                     row.valid_from = row.revision + 1;
                 }
                 row.source = text.to_owned();
@@ -83,6 +95,7 @@ impl Captions {
             }
         }
         if done {
+            self.last_end = Some(now);
             self.commit()
         } else {
             self.tick(now)
@@ -193,6 +206,22 @@ impl Captions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn correction_holds_draft_without_accepting_stale_tokens() {
+        let mut c = Captions::default();
+        let now = Instant::now();
+        let prev = c.observe("Hello", true, now).unwrap();
+        assert!(c.apply(&prev, "你好", true));
+        let draft = c.observe("I like trains", false, now).unwrap();
+        assert!(c.apply(&draft, "我喜欢火车", true));
+        let final_req = c.observe("I like planes.", true, now).unwrap();
+        assert!(!c.apply(&draft, "过期", true));
+        assert!(!c.apply(&final_req, "我", false));
+        assert_eq!(c.rows.back().unwrap().translated, "我喜欢火车");
+        assert!(c.apply(&final_req, "我爱飞机", true));
+        assert_eq!(c.rows.back().unwrap().translated, "我爱飞机");
+        assert_eq!(c.rows.front().unwrap().translated, "你好");
+    }
     #[test]
     fn stream_and_late_translation() {
         let mut c = Captions::default();

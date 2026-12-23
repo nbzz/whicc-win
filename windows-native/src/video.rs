@@ -293,6 +293,52 @@ impl Video {
     }
 }
 
+// Compare the input and presented drafts on the same painted frames.
+// Only counters enter the report. Authoritative finals may always correct.
+#[derive(Default)]
+pub struct Presentation {
+    last: std::collections::HashMap<u64, (String, String)>,
+    first: usize,
+    delayed: usize,
+    rewrites: [usize; 2],
+    shorter: [usize; 2],
+    final_mismatch: usize,
+}
+impl Presentation {
+    pub fn frame(
+        &mut self,
+        raw: &std::collections::VecDeque<Pair>,
+        displayed: &std::collections::VecDeque<Pair>,
+    ) {
+        for (p, q) in raw.iter().zip(displayed).rev().take(2) {
+            let (a, b) = self.last.entry(p.id).or_default();
+            if a.is_empty() && !p.translated.is_empty() {
+                self.first += 1;
+                self.delayed += usize::from(q.translated.is_empty());
+            }
+            if p.complete {
+                self.final_mismatch += usize::from(p.translated != q.translated);
+            } else {
+                for (i, (s, t)) in [(&*a, &p.translated), (&*b, &q.translated)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    self.rewrites[i] += usize::from(!t.starts_with(s.as_str()));
+                    self.shorter[i] += usize::from(t.chars().count() < s.chars().count());
+                }
+            }
+            a.clone_from(&p.translated);
+            b.clone_from(&q.translated);
+        }
+    }
+    pub fn report(&self) -> Value {
+        json!({"first":self.first,"first_deferred":self.delayed,
+        "raw_draft_rewrites":self.rewrites[0],"presented_draft_rewrites":self.rewrites[1],
+        "raw_draft_shrinks":self.shorter[0],"presented_draft_shrinks":self.shorter[1],
+        "wrong_final":self.final_mismatch})
+    }
+}
+
 #[derive(Default)]
 pub struct Trace {
     events: Vec<(u64, Pair)>,
@@ -350,6 +396,8 @@ impl Trace {
             let file = std::fs::File::create_new(path)?;
             serde_json::to_writer(std::io::BufWriter::new(file), &rows)?;
         }
+        let finalized = rows.iter().map(|(_, p)| p.clone()).collect();
+        let runs = crate::reading::visual_runs(&finalized, 0);
         let mut missing = 0;
         let mut summaries = vec![];
         for (end, p) in &rows {
@@ -378,7 +426,7 @@ impl Trace {
         Ok(
             json!({"process_loopback":std::env::var_os("WHICC_TEST_PROCESS").is_some(),"alignment":score,"seconds":video.seconds,"format":video.format.get(),"render_to_capture_ms":origin.duration_since(*first).as_millis().saturating_sub(700),
             "pilot_ufs":f32::from_bits(video.pilot.load(Ordering::Relaxed))*1e6,"underruns":video.underruns.load(Ordering::Relaxed),"blocks":video.blocks.load(Ordering::Relaxed),
-            "pairs":rows.len(),"translation_chars_per_next_commit_second":stats(read_speed),"peak_waiting":self.peak,"updates":self.paints.len(),"paint_us":stats(self.paints),"first_translation_after_source_ms":stats(delays),"translation_after_commit_ms":stats(mt),"chars":stats(lengths),"no_preview":missing,"corrections":corrections,"segments":summaries}),
+            "pairs":rows.len(),"visual_runs":runs.len(),"translation_chars_per_next_commit_second":stats(read_speed),"peak_waiting":self.peak,"updates":self.paints.len(),"paint_us":stats(self.paints),"first_translation_after_source_ms":stats(delays),"translation_after_commit_ms":stats(mt),"chars":stats(lengths),"no_preview":missing,"corrections":corrections,"segments":summaries}),
         )
     }
 }

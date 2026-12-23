@@ -9,6 +9,7 @@ pub enum Action {
     Tab(usize),
     Min,
     Max,
+    CloseSettings,
     Exit,
     Show,
     Hide,
@@ -24,6 +25,7 @@ pub enum Action {
     ResetHud,
     Swap,
     Layout(bool),
+    SplitBilingual(bool),
     Article,
     Context,
     BrowseTerms,
@@ -64,6 +66,7 @@ impl Action {
         matches!(
             self,
             CopyMt
+                | Exit
                 | Page(_)
                 | Cancel
                 | Credentials
@@ -450,7 +453,7 @@ pub fn settings_page(
     for (i, (a, t)) in [
         (Min, "\u{e15b}"),
         (Max, if v.maximized { "\u{e3e0}" } else { "\u{e3c6}" }),
-        (Exit, "\u{e5cd}"),
+        (CloseSettings, "\u{e5cd}"),
     ]
     .into_iter()
     .enumerate()
@@ -459,13 +462,20 @@ pub fn settings_page(
         let rect = [x, 0., 46., 46.];
         f.hits.push((a, rect));
         if v.hot == a {
-            c.rect(x, 0., 46., 46., 0., if a == Exit { RED } else { 0xdce4ef })?;
+            c.rect(
+                x,
+                0.,
+                46.,
+                46.,
+                0.,
+                if a == CloseSettings { RED } else { 0xdce4ef },
+            )?;
         }
         c.icon(
             t,
             16.,
             rect,
-            if v.hot == Exit && a == Exit {
+            if v.hot == CloseSettings && a == CloseSettings {
                 WHITE
             } else {
                 INK
@@ -510,6 +520,7 @@ pub fn settings_page(
     } else {
         (tr("status.live"), GREEN)
     };
+    f.button(Exit, tr("btn.exit"), 16., h - 116., 188., false)?;
     c.rect(22., h - 52., 8., 8., 4., rgb)?;
     c.label(txt, 14., [40., h - 67., 80., 38.], rgb, true, false)?;
     let t = v.seconds;
@@ -1073,6 +1084,18 @@ impl Form<'_> {
         {
             self.row(240. + 65. * i as f32, t)?;
         }
+        if both {
+            for (x, split, key) in [(416., false, "layout.pairs"), (546., true, "layout.split")] {
+                self.radio(
+                    x,
+                    240.,
+                    SplitBilingual(split),
+                    tr(key),
+                    s.split_bilingual == split,
+                )?;
+            }
+            c.rect(692., 256., 1., 29., 0., 0xd5dfeb)?;
+        }
         if s.mode == Mode::Translated {
             self.radio(
                 602.,
@@ -1492,11 +1515,12 @@ impl Form<'_> {
                     (tr("keys.latest"), "End"),
                     (tr("keys.page"), "Page Up、Page Down / Home"),
                     (tr("btn.hide"), "Esc"),
+                    (tr("btn.exit"), "Ctrl + Q"),
                 ]
                 .into_iter()
                 .enumerate()
                 {
-                    let y = 211. + i as f32 * 68.;
+                    let y = 211. + i as f32 * 62.;
                     self.row(y, name)?;
                     c.label(key, 14., [758., y, 226., 61.], MUTED, false, true)?;
                 }

@@ -82,7 +82,7 @@ The default local setup downloads about 10.65 GB. Allow at least 16 GB of free d
 
 **Translation** supports LM Studio, Ollama, Magpie, DeepL, and [other providers](windows-native/README.md#翻译设置). Enter the endpoint, model, and API key on one page. **General** lets you manage Windows credentials, locate the engine, and copy models to another drive.
 
-The built-in recognizer keeps audio on your PC. Remote translation may send finalized text, optional context, and matching glossary entries to the provider. A local Magpie instance may forward requests to the cloud. Closing the overlay hides it. Select **Stop** to end capture.
+The built-in recognizer keeps audio on your PC. Remote translation may send finalized text, optional context, and matching glossary entries to the provider. A local Magpie instance may forward requests to the cloud. Closing settings or the overlay keeps capture running. Click the system tray icon to reopen settings, or right-click it to stop capture or quit whicc.
 
 </details>
 
@@ -124,7 +124,7 @@ sequenceDiagram
 | Remote requests | [RemoteScope](windows-native/src/engine.rs) allows only finalized sentences that began after enabling the destination. Switching endpoints or models excludes history, the current partial sentence, and earlier context. |
 | Queue | [Translator](windows-native/src/service.rs) merges pending drafts and keeps final requests. The worker holds up to eight pending requests. On overflow it drops the oldest and reports the backlog. Unchanged source text can reuse a previous translation. |
 | Corrections | [Captions::apply](windows-native/src/captions.rs) checks the sentence ID, revision, and source prefix. It avoids replacing a readable draft with just the first character or two of a new translation. |
-| Layout and history | The overlay retains 120 caption pairs and keeps each source with its translation. [article.rs](windows-native/src/article.rs) rebuilds paragraphs from current translations so revisions do not duplicate text. |
+| Layout and history | The overlay keeps 120 pairs. Choose By sentence or Split view. In Split view, the two tracks scroll independently during playback and stay paired in history. [DirectWrite layout](windows-native/src/paint/wrap.rs) retains line breaks when they still fit. [article.rs](windows-native/src/article.rs) rebuilds paragraphs from current translations so revisions do not duplicate text. |
 
 ## Architecture
 

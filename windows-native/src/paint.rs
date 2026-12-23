@@ -70,7 +70,25 @@ pub struct FontFamily {
     pub local: String,
     pub alias: String,
 }
+mod wrap;
+
+// When a draft contracts, do not bring a row back from above the viewport.
+// A new sentence, a settings change or explicit scrollback gets a fresh fit.
+#[derive(PartialEq)]
+struct BandKey {
+    head: u64,
+    width: f32,
+    height: f32,
+    size: f32,
+    weight: u16,
+    family: String,
+    centered: bool,
+}
+type BandMemory = std::cell::RefCell<[Option<(BandKey, usize)>; 2]>;
+
 pub struct Canvas {
+    wraps: wrap::WrapCache,
+    bands: BandMemory,
     #[cfg(test)]
     pub overflow: std::cell::RefCell<Vec<String>>,
     labels: LabelCache,
@@ -81,6 +99,7 @@ pub struct Canvas {
 }
 
 pub struct View<'a> {
+    pub protect_previous: bool,
     pub settings: &'a Settings,
     pub rows: &'a VecDeque<Pair>,
     pub hint: &'a str,
@@ -125,6 +144,8 @@ impl Canvas {
                 dw,
                 fonts,
                 labels: LabelCache::default(),
+                wraps: Default::default(),
+                bands: Default::default(),
                 #[cfg(test)]
                 overflow: Default::default(),
                 families: Default::default(),
@@ -533,67 +554,35 @@ impl Canvas {
         }
     }
 
-    // Keep the breaking point stable while the model streams. Only rebalance
-    // a completed line if DirectWrite leaves a very short final fragment.
+    // Committing a sentence must not change its line breaks.
     fn paragraph(
         &self,
         text: &str,
         width: f32,
         size: f32,
         cfg: &Settings,
-        stable: bool,
     ) -> Result<(IDWriteTextLayout, f32, f32)> {
         let lh = (size * 1.42).round();
-        let make = |w: f32| -> Result<_> {
-            let l = self.layout(
-                subtitle_family(cfg, text),
-                text,
-                size,
-                w,
-                cfg.centered,
-                cfg.font_weight.into(),
-                // Keep caption shaping and wrapping independent of the settings UI.
-                w!("zh-cn"),
+        let l = self.layout(
+            subtitle_family(cfg, text),
+            text,
+            size,
+            width,
+            cfg.centered,
+            cfg.font_weight.into(),
+            // Keep caption shaping and wrapping independent of the settings UI.
+            w!("zh-cn"),
+        )?;
+        let mut m = DWRITE_TEXT_METRICS::default();
+        unsafe {
+            l.SetLineSpacing(
+                DWRITE_LINE_SPACING_METHOD_UNIFORM,
+                lh,
+                (lh + size * 0.74) * 0.5,
             )?;
-            let mut m = DWRITE_TEXT_METRICS::default();
-            unsafe {
-                l.SetLineSpacing(
-                    DWRITE_LINE_SPACING_METHOD_UNIFORM,
-                    lh,
-                    (lh + size * 0.74) * 0.5,
-                )?;
-                l.GetMetrics(&mut m)?;
-            }
-            Ok((l, m))
-        };
-        let (mut layout, metrics) = make(width)?;
-        if stable && (2..=5).contains(&metrics.lineCount) {
-            let mut lines = vec![DWRITE_LINE_METRICS::default(); metrics.lineCount as usize];
-            let mut count = 0;
-            unsafe {
-                layout.GetLineMetrics(Some(&mut lines), &mut count)?;
-            }
-            let last = lines.last().unwrap().length;
-            let short = if text.is_ascii() { 12 } else { 4 };
-            if last <= short {
-                for ratio in [0.92, 0.84, 0.76, 0.68] {
-                    let (test, measure) = make(width * ratio)?;
-                    if measure.lineCount != metrics.lineCount {
-                        break;
-                    }
-                    unsafe {
-                        test.GetLineMetrics(Some(&mut lines), &mut count)?;
-                    }
-                    if lines.last().unwrap().length > last {
-                        layout = test;
-                        if lines.last().unwrap().length > short {
-                            break;
-                        }
-                    }
-                }
-            }
+            l.GetMetrics(&mut m)?;
         }
-        Ok((layout, metrics.height.max(lh), lh))
+        Ok((l, m.height.max(lh), lh))
     }
     /// Clip an integral number of lines. New text flows into the unused
     /// width of the last line, and only a line break moves the viewport.
@@ -640,6 +629,52 @@ impl Canvas {
         let lines = metrics.lineCount as usize;
         let last = lines.saturating_sub(capacity);
         let offset = v.scroll.min(last);
+        let mut first = last - offset;
+        if v.protect_previous && v.scroll == 0 && last > 0 && v.rows.len() >= 2 {
+            // Measure the previous sentence inside the continuous paragraph.
+            // DirectWrite counts UTF-16 units, not bytes or Unicode scalars.
+            let tail = v
+                .rows
+                .iter()
+                .rev()
+                .take(2)
+                .rev()
+                .cloned()
+                .collect::<VecDeque<_>>();
+            let suffix = crate::article::compose(&tail);
+            let current = crate::article::compose(&VecDeque::from([tail[1].clone()]));
+            if let (Some(prefix), Some(before)) =
+                (body.strip_suffix(&suffix), body.strip_suffix(&current))
+            {
+                let start = prefix.encode_utf16().count();
+                let end = before.trim_end().encode_utf16().count();
+                if !current.is_empty() && end > start {
+                    let mut lengths = vec![DWRITE_LINE_METRICS::default(); lines];
+                    let mut count = 0;
+                    unsafe {
+                        layout.GetLineMetrics(Some(&mut lengths), &mut count)?;
+                    }
+                    let mut pos = 0;
+                    let mut anchor = None;
+                    for (index, line) in lengths.iter().take(count as usize).enumerate() {
+                        pos += line.length as usize;
+                        if pos > start {
+                            anchor.get_or_insert(index);
+                        }
+                        if pos >= end {
+                            // A long previous sentence was already scrolling.
+                            // Keep its visible tail instead of replaying its start.
+                            first = first.min(
+                                anchor
+                                    .unwrap_or(index)
+                                    .max((index + 1).saturating_sub(capacity)),
+                            );
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         let top = ((h - capacity as f32 * lh) * 0.5).max(0.);
         unsafe {
             self.rt.PushAxisAlignedClip(
@@ -651,13 +686,7 @@ impl Canvas {
                 },
                 D2D1_ANTIALIAS_MODE_ALIASED,
             );
-            let result = self.text(
-                &layout,
-                24.,
-                top - (last - offset) as f32 * lh,
-                cfg.color,
-                cfg.shadow,
-            );
+            let result = self.text(&layout, 24., top - first as f32 * lh, cfg.color, cfg.shadow);
             self.rt.PopAxisAlignedClip();
             result?;
         }
@@ -678,15 +707,58 @@ impl Canvas {
             if scroll > 0 { 0x8ccbff } else { 0xa6a8af },
         )
     }
+    // Measure the old sentence in actual DirectWrite lines, including fallback
+    // fonts. Never assume a translated line has the length of its source.
+    fn reserve(&self, w: f32, v: &View) -> Result<Option<[(f32, f32); 2]>> {
+        if !v.protect_previous || v.scroll != 0 || v.rows.len() < 2 {
+            return Ok(None);
+        }
+        let cfg = v.settings;
+        let previous = &v.rows[v.rows.len() - 2];
+        if cfg.mode == Mode::Translated && v.rows.back().unwrap().translated.is_empty() {
+            return Ok(None);
+        }
+        let mut heights = [(0., 0.); 2];
+        for (i, height) in heights.iter_mut().enumerate() {
+            if (i == 0 && cfg.mode == Mode::Translated) || (i == 1 && cfg.mode == Mode::Original) {
+                continue;
+            }
+            let size = cfg.font as f32 + if cfg.centered { 2. - i as f32 } else { 0. };
+            let (_, full, lh) = self.caption_line(previous, i == 0, w - 48., size, cfg)?;
+            *height = (full, lh);
+        }
+        Ok(Some(heights))
+    }
+
     pub fn caption(&self, w: f32, h: f32, v: &View) -> Result<f32> {
         let cfg = v.settings;
         self.fill([0., 0., w, h], 11., PAPER, cfg.opacity as f32 / 100.)?;
+        let runs = crate::reading::visual_runs(v.rows, v.scroll);
+        let joined = v.rows.back().is_some_and(|p| p.run != 0 && p.run != p.id);
+        let v = &View {
+            rows: &runs,
+            protect_previous: v.protect_previous && !joined,
+            ..*v
+        };
+        if cfg.mode == Mode::Both && cfg.split_bilingual {
+            return self.split_caption(w, h, v);
+        }
+        self.bands.replace(Default::default());
         let gap = if cfg.centered { 6. } else { 4. };
         let primary = cfg.font as f32;
         let paired = cfg.mode == Mode::Both;
         let padding = if cfg.centered || !paired { 12. } else { 16. };
         let group_gap = if paired { 24. } else { 12. };
         let available = h - padding * 2.;
+        let mut budget = available;
+        if let Some([(source, sl), (target, tl)]) = self.reserve(w, v)? {
+            let separator = if paired { gap } else { 0. };
+            let minimum = sl + tl + separator;
+            // Guarantee a live row on each track even in a very short HUD.
+            if available + 0.01 >= minimum * 2. + group_gap {
+                budget = (available - source - target - separator - group_gap).max(minimum);
+            }
+        }
         let mut preferred = 0f32;
         let mut groups = Vec::new();
         let mut total = 0.;
@@ -712,13 +784,7 @@ impl Canvas {
                     } else {
                         0.
                     };
-                let (layout, full, lh) = self.paragraph(
-                    text,
-                    w - 48.,
-                    size,
-                    cfg,
-                    if original { p.committed } else { p.complete },
-                )?;
+                let (layout, full, lh) = self.caption_line(p, original, w - 48., size, cfg)?;
                 lines.push((
                     layout,
                     full,
@@ -738,15 +804,21 @@ impl Canvas {
             if lines.len() > 1 {
                 height += gap;
             }
-            if groups.len() < 2 {
-                let need =
-                    total + height + if groups.is_empty() { 0. } else { group_gap } + 2. * padding;
-                preferred = preferred.max(need);
-            }
-            if !groups.is_empty() && total + height + group_gap > available {
-                break;
-            }
-            while height > available {
+            let minimum =
+                lines.iter().map(|line| line.2).sum::<f32>() + if paired { gap } else { 0. };
+            let limit = if groups.is_empty() {
+                preferred = minimum * 2. + group_gap + 2. * padding;
+                budget
+            } else {
+                let room = available - total - group_gap;
+                if room + 0.01 < minimum
+                    || (height > room + 0.01 && !(groups.len() == 1 && budget < available))
+                {
+                    break;
+                }
+                room
+            };
+            while height > limit + 0.01 {
                 let Some((_, full, lh, _, skip)) = lines
                     .iter_mut()
                     .filter(|l| l.1 > l.2 + 0.5)
@@ -768,10 +840,11 @@ impl Canvas {
             self.label(v.hint, 18., [16., 0., w - 32., h], 0xe6e8ec, false, true)?;
             return Ok(0.);
         }
-        let mut y = if cfg.centered {
+        // Keep the newest baseline independent of how much history fits.
+        let mut y = if cfg.centered && v.rows.len() == 1 {
             (h - total) * 0.5
         } else {
-            h - total - ((h - total) * 0.5).min(21.)
+            h - total - padding
         };
         for (lines, height) in groups.iter().rev() {
             let mut top = y;
@@ -800,6 +873,141 @@ impl Canvas {
             y += height + group_gap;
         }
         if v.hovered && (v.rows.len() > groups.len() || v.scroll > 0) {
+            self.scrollbar(w, h, v.scroll, v.rows.len().saturating_sub(1))?;
+        }
+        Ok(preferred)
+    }
+    fn split_caption(&self, w: f32, h: f32, v: &View) -> Result<f32> {
+        let cfg = v.settings;
+        let gutter = 4.;
+        let tracks = 2;
+        let band = (h - gutter) / tracks as f32;
+        let padding = 16.;
+        let spacing = 6.;
+        // Live tracks share a cursor only in scrollback. A pending source
+        // previews the next sentence without evicting the last translation.
+        let mut preferred = 0f32;
+        let mut regions = Vec::new();
+        let reserve = self.reserve(w, v)?;
+        for track in 0..tracks {
+            let original = track == 0;
+            let size = cfg.font as f32
+                + if !cfg.centered {
+                    0.
+                } else if original {
+                    2.
+                } else {
+                    1.
+                };
+            let rgb = if original {
+                cfg.source_color
+            } else {
+                cfg.color
+            };
+            let bottom = track as f32 * (band + gutter) + band;
+            let mut used = 0.;
+            let mut lines = Vec::new();
+            for (index, p) in v.rows.iter().rev().skip(v.scroll).enumerate() {
+                if !original && p.translated.is_empty() && v.scroll == 0 {
+                    continue;
+                }
+                let (layout, full, lh) = self.caption_line(p, original, w - 48., size, cfg)?;
+                // Size once by typography, not every time an extra word wraps.
+                preferred = preferred.max((2. * lh + spacing + padding) * tracks as f32 + gutter);
+                let gap = if lines.is_empty() { 0. } else { spacing };
+                let available = band - used - gap;
+                // The hold is a preference, never a reason to hide the new
+                // sentence. Only reserve a previous row if it actually fits.
+                let holding =
+                    index == 0 && reserve.is_some_and(|r| r[track].0 + spacing + lh <= band + 0.01);
+                let remaining = if holding {
+                    band - reserve.unwrap()[track].0 - spacing
+                } else {
+                    available
+                };
+                if !lines.is_empty() && remaining + 0.01 < full {
+                    break;
+                }
+                let shown = full.min(((remaining + 0.01) / lh).floor().max(1.) * lh);
+                lines.push((layout, shown, full - shown, rgb));
+                used += shown + gap;
+                if shown < full && !holding {
+                    break;
+                }
+            }
+            let mut memory = self.bands.borrow_mut();
+            if let Some(head) = v
+                .rows
+                .back()
+                .filter(|p| v.scroll == 0 && p.id != 0 && (original || !p.translated.is_empty()))
+            {
+                let key = BandKey {
+                    head: head.id,
+                    width: w,
+                    height: h,
+                    size,
+                    weight: cfg.font_weight,
+                    family: cfg.family.clone(),
+                    centered: cfg.centered,
+                };
+                if let Some((last, count)) = &memory[track] {
+                    if *last == key {
+                        lines.truncate(*count);
+                    }
+                }
+                memory[track] = Some((key, lines.len()));
+            } else {
+                memory[track] = None;
+            }
+            regions.push((original, bottom, lines));
+        }
+        let visible = regions
+            .iter()
+            .map(|(_, _, lines)| lines.len())
+            .min()
+            .unwrap_or(0);
+        let empty = regions.iter().all(|(_, _, lines)| lines.is_empty());
+        for (original, bottom, mut lines) in regions {
+            if v.scroll > 0 {
+                lines.truncate(visible);
+            }
+            let used = lines.iter().map(|(_, shown, _, _)| *shown).sum::<f32>()
+                + spacing * lines.len().saturating_sub(1) as f32;
+            // Anchor both blocks at the seam. Spare height belongs outside
+            // the text, even when only one language wraps onto another line.
+            let mut y = if original {
+                bottom
+            } else {
+                (bottom - band + used).min(bottom)
+            };
+            for (layout, shown, skip, rgb) in lines {
+                let top = y - shown;
+                unsafe {
+                    self.rt.PushAxisAlignedClip(
+                        &D2D_RECT_F {
+                            left: 20.,
+                            right: w - 20.,
+                            top: top.max(bottom - band),
+                            bottom: y,
+                        },
+                        D2D1_ANTIALIAS_MODE_ALIASED,
+                    );
+                    let left = if cfg.centered {
+                        (w - layout.GetMaxWidth()) * 0.5
+                    } else {
+                        24.
+                    };
+                    let result = self.text(&layout, left, top - skip, rgb, cfg.shadow);
+                    self.rt.PopAxisAlignedClip();
+                    result?;
+                }
+                y = top - spacing;
+            }
+        }
+        if empty {
+            self.label(v.hint, 18., [16., 0., w - 32., h], 0xe6e8ec, false, true)?;
+        }
+        if v.hovered && (v.rows.len() > visible || v.scroll > 0) {
             self.scrollbar(w, h, v.scroll, v.rows.len().saturating_sub(1))?;
         }
         Ok(preferred)

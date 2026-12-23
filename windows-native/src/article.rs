@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 fn east_asian(c: char) -> bool {
     matches!(c as u32, 0x3000..=0x30ff | 0x3400..=0x9fff | 0xf900..=0xfaff | 0xff01..=0xff60 | 0x20000..=0x323af)
 }
-fn separator(left: char, right: char) -> &'static str {
+pub(crate) fn separator(left: char, right: char) -> &'static str {
     if east_asian(left)
         || east_asian(right)
         || "([{“‘«/—-".contains(left)

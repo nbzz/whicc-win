@@ -19,6 +19,7 @@ mod models;
 mod paint;
 mod panel;
 mod picker;
+mod reading;
 #[cfg(test)]
 mod render_tests;
 mod segment;
@@ -66,6 +67,7 @@ struct Settings {
     fast_asr: bool,
     placement: Option<ui::Placement>,
     mode: Mode,
+    split_bilingual: bool,
     article: bool,
     centered: bool,
     font: u32,
@@ -102,6 +104,7 @@ impl Default for Settings {
             fast_asr: false,
             placement: None,
             mode: Mode::Both,
+            split_bilingual: false,
             article: false,
             centered: false,
             font: 23,

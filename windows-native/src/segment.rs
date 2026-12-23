@@ -8,10 +8,10 @@ pub struct Segmenter {
 
 // Only split between characters in scripts that don't require spaces.
 // A non-ASCII letter may also be part of an Arabic, Cyrillic or accented word.
-fn compact(c: char) -> bool {
+pub(crate) fn compact(c: char) -> bool {
     matches!(c as u32,0x3040..=0x30ff|0x3400..=0x9fff|0xf900..=0xfaff|0x20000..=0x323af)
 }
-fn units(c: char) -> usize {
+pub(crate) fn units(c: char) -> usize {
     if matches!(c as u32,0x300..=0x36f|0x64b..=0x65f|0x93a..=0x94f) {
         0
     } else if compact(c) || matches!(c as u32,0x3000..=0x303f|0xac00..=0xd7af|0xff01..=0xff60) {
